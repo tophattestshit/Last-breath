@@ -57,7 +57,7 @@ button:focus-visible{outline:3px solid var(--fg);outline-offset:3px}
   <button type="button" id="vrsim">test VR on this screen</button>
   <button type="button" id="enter" disabled>Checking VR support…</button>
   <p id="note" style="font-size:14px;opacity:.8"></p>
-  <p style="font-size:12px;opacity:.6">Build 63</p>
+  <p style="font-size:12px;opacity:.6">Build 65</p>
 </div>
 <div id="help" hidden>Q / E or left / right click: swing an arm (alternate for full power) · W A S D: crawl · V: talk (hold it, when the mic is on push to talk) · T: shout · F: flashlight · G: pick up a monkey · H: arm · Y: head · U: belly · J: pull it apart · N: add a monkey (Test room) · Enter: computer (in the stump) · Tab: mod menu · M or Esc: menu · Drag or ← →: turn</div>
 <div id="err" hidden></div>
@@ -2774,10 +2774,12 @@ function musicFileBytes(f) {
 const MUSIC = {
   tracks: MUSIC_BUILTIN.map(([name, len], k) => ({ name, len, bytes: () => { if (!MUSIC_DATA) MUSIC_DATA = JSON.parse(document.getElementById('musicdata').textContent); return musicB64(MUSIC_DATA[k]); } }))
     .concat([{ name: 'test sound', len: '', bytes: () => musicB64(GORE_MP3.ting) }]),
-  i: -1, scroll: 0, vol: 0.8, shuffle: false, playing: false, picking: false, loading: false, err: '',
+  i: -1, scroll: 0, vol: 0.6, duck: 1, pan: null, shuffle: false, playing: false, picking: false, loading: false, err: '',
   t: 0, d: 0, buf: null, src: null, gain: null, startAt: 0, off: 0, tok: 0, timer: null
 };
 const MUSIC_VOLS = [0.2, 0.4, 0.6, 0.8, 1];
+const MUSIC_MAX = 0.4;                                                   // even at 100% the music stays well under the voices and game sounds
+const musicLevel = () => { if (MUSIC.gain) MUSIC.gain.gain.value = MUSIC.vol * MUSIC_MAX * MUSIC.duck; };
 function musicDecode(ab) {
   return new Promise((res, rej) => { try { const p = actx.decodeAudioData(ab, res, rej); if (p && p.then) p.then(res, rej); } catch (e) { rej(e); } });
 }
@@ -2795,8 +2797,12 @@ function musicStart(off) {
   if (!MUSIC.buf || !actx) return;
   musicKill();
   const s = actx.createBufferSource(); s.buffer = MUSIC.buf;
-  if (!MUSIC.gain) { MUSIC.gain = actx.createGain(); MUSIC.gain.connect(actx.destination); }
-  MUSIC.gain.gain.value = MUSIC.vol;
+  if (!MUSIC.gain) {
+    MUSIC.gain = actx.createGain();
+    if (actx.createPanner) { MUSIC.pan = actx.createPanner(); MUSIC.pan.distanceModel = 'inverse'; MUSIC.pan.refDistance = 2; MUSIC.pan.rolloffFactor = 1; MUSIC.gain.connect(MUSIC.pan); MUSIC.pan.connect(actx.destination); }   // the music comes from your monkey
+    else MUSIC.gain.connect(actx.destination);
+  }
+  musicLevel();
   s.connect(MUSIC.gain);
   s.onended = () => { if (MUSIC.src === s) { MUSIC.src = null; MUSIC.playing = false; MUSIC.off = 0; musicStep(1); } };   // the song ran out: the next one
   MUSIC.off = off; MUSIC.startAt = actx.currentTime; s.start(0, off); MUSIC.src = s; MUSIC.playing = true;
@@ -2849,7 +2855,7 @@ const MUSIC_ITEMS = [
   { id: 'play', v: 'p', grp: 'ctl', cls: 'go', text: () => MUSIC.playing ? '||  Pause' : '>  Play', act: () => musicToggle() },
   { id: 'stop', v: 'p', grp: 'ctl', text: () => '[]  Stop', act: () => musicStop() },
   { id: 'next', v: 'p', grp: 'ctl', text: () => 'Next  >|', act: () => musicStep(1) },
-  { id: 'vol', v: 'p', grp: 'opt', text: () => 'Volume ' + Math.round(MUSIC.vol * 100) + '%', act: () => { MUSIC.vol = MUSIC_VOLS[(MUSIC_VOLS.indexOf(MUSIC.vol) + 1) % MUSIC_VOLS.length] || 0.8; if (MUSIC.gain) MUSIC.gain.gain.value = MUSIC.vol; } },
+  { id: 'vol', v: 'p', grp: 'opt', text: () => 'Volume ' + Math.round(MUSIC.vol * 100) + '%', act: () => { MUSIC.vol = MUSIC_VOLS[(MUSIC_VOLS.indexOf(MUSIC.vol) + 1) % MUSIC_VOLS.length] || 0.6; musicLevel(); } },
   { id: 'shuffle', v: 'p', grp: 'opt', text: () => 'Shuffle ' + (MUSIC.shuffle ? 'ON' : 'off'), on: () => MUSIC.shuffle, act: () => { MUSIC.shuffle = !MUSIC.shuffle; } },
   { id: 'head', v: 'l', cls: 'hd', text: () => 'Your songs  ' + (MUSIC.tracks.length ? MUSIC.scroll + 1 : 0) + '-' + Math.min(MUSIC.tracks.length, MUSIC.scroll + MUSIC_SLOTS) + ' of ' + MUSIC.tracks.length, act: () => {} }
 ];
@@ -2875,6 +2881,24 @@ function setPage(p) {
   vrHover = -1; refreshMods();
 }
 
+
+// every frame: the music sits on your monkey's head (louder close up, softer far away) and drops low while you talk, so voices are always heard
+const _mlf = new V3();
+function musicFrame(dt) {
+  if (!MUSIC.gain || !actx) return;
+  const talking = MIC.fade > 0.02 && MIC.level > MIC_THRESHOLD;
+  const quiet = talking || SHOP.state !== 'idle';                           // the music also drops while the shopkeeper listens to you
+  MUSIC.duck += ((SHOP.state !== 'idle' && !talking ? 0.12 : talking ? 0.3 : 1) - MUSIC.duck) * (1 - Math.exp(-(quiet ? 10 : 2) * dt));
+  musicLevel();
+  const p = MUSIC.pan; if (!p) return;
+  try {
+    if (p.positionX) { p.positionX.value = headPos.x; p.positionY.value = headPos.y; p.positionZ.value = headPos.z; } else if (p.setPosition) p.setPosition(headPos.x, headPos.y, headPos.z);
+    const L = actx.listener; if (!L) return;
+    camera.getWorldDirection(_mlf);
+    if (L.positionX) { L.positionX.value = headPos.x; L.positionY.value = headPos.y; L.positionZ.value = headPos.z; L.forwardX.value = _mlf.x; L.forwardY.value = _mlf.y; L.forwardZ.value = _mlf.z; L.upX.value = 0; L.upY.value = 1; L.upZ.value = 0; }
+    else if (L.setPosition) { L.setPosition(headPos.x, headPos.y, headPos.z); L.setOrientation(_mlf.x, _mlf.y, _mlf.z, 0, 1, 0); }
+  } catch (e) {}
+}
 // all the collision boxes as one set of lines, so you can see what is solid
 function showBoxes() {
   if (MODS.boxes && !MODS.boxMesh) {
@@ -3066,6 +3090,8 @@ function modsFrame(dt) {
   grabFrame(dt);
   vrPanelFrame(dt);
   micFrame(dt);
+  musicFrame(dt);
+  shopFrame(dt);
 }
 
 // ---------- test VR on a normal screen: the headset code path (your hands, the hand physics, the 70% grass) with the keyboard and mouse standing in for the head and both controllers ----------
@@ -4063,6 +4089,237 @@ function pcFrame(dt) {
   window.setTimeout(go, Math.max(300, 2500 - (now - t0)));
   el.addEventListener('pointerdown', go);
 })();
+// ---------- the shop in the stump: a wall nook with a shopkeeper monkey who sits on a ledge, hears you and answers ----------
+// click him (or press Enter while you look at him), or touch him with a hand in VR; then talk. He turns to you, waits until you are done talking, and answers.
+// the answers are built in (no AI, no server): clean, friendly, and anything rude gets a polite "let's keep it friendly"
+const SHOP = { ang: 140, state: 'idle', t: 0, heard: '', typed: false, sil: 0, t0: 0, bub: 0, yaw: 0, yaw0: 0, rec: null, voice: true, silly: 0, truth: 0, cool: 0, hands: [false, false], mx: 0, mz: 0, my: 1.3, last: '' };
+const SHOP_NEAR = 6;                                                   // how far away you can still talk to him
+const SHOPG = new THREE.Group();
+const shopM = makeApe(0x86888b);
+const shopBub = (() => {
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 256;
+  const tex = new THREE.CanvasTexture(cv), sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+  sp.scale.set(1.7, 0.85, 1); sp.visible = false; sp.renderOrder = 7; return { cv, tex, sp };
+})();
+(function buildShop() {
+  const t = SHOP.ang * Math.PI / 180, c = Math.cos(t), s = Math.sin(t), rot = Math.atan2(-c, -s), rad = 4.74;
+  SHOPG.position.set(STUMP.x + c * rad, 0, STUMP.z + s * rad); SHOPG.rotation.y = rot; scene.add(SHOPG);
+  const wood = new THREE.MeshLambertMaterial({ color: 0x8a6a3e, map: barkTex2 }), dark = new THREE.MeshLambertMaterial({ color: 0x5a3c20 });
+  const add = (w, h, d, x, y, z, mat) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat || wood); m.position.set(x, y, z); SHOPG.add(m); return m; };
+  add(2.3, 2.5, 0.06, 0, 1.3, 0.03, dark);                              // the plank back of the nook
+  add(1.9, 0.08, 0.8, 0, 1.22, 0.4);                                    // the high ledge the shopkeeper sits on
+  add(0.08, 0.5, 0.5, -0.8, 0.95, 0.35, dark); add(0.08, 0.5, 0.5, 0.8, 0.95, 0.35, dark);
+  add(2.0, 0.06, 0.45, 0, 0.52, 0.27);                                  // a low shelf with goods
+  const goods = [[0xd33b2f, -0.75], [0xe7c53a, -0.4], [0x3f9a4b, -0.05], [0x3a6fd0, 0.3], [0xb06ad0, 0.65]];
+  goods.forEach(([col, x], i) => {
+    const m = new THREE.MeshLambertMaterial({ color: col });
+    if (i % 2) { const j = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.2, 10), m); j.position.set(x, 0.65, 0.27); SHOPG.add(j); }
+    else add(0.2, 0.2, 0.2, x, 0.65, 0.27, m);
+  });
+  const sign = framedBoard(1.5, 0.5, canvasTex(512, 170, (g, w, h) => {
+    g.fillStyle = '#e8c36a'; g.fillRect(0, 0, w, h); g.fillStyle = '#3b2412'; g.font = 'bold 120px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('SHOP', w / 2, h / 2 + 6);
+  }), 0x5a3c20, true);
+  sign.position.set(0, 2.6, 0.06); SHOPG.add(sign);
+  const price = framedBoard(0.9, 0.3, canvasTex(384, 128, (g, w, h) => {
+    g.fillStyle = '#f2ead0'; g.fillRect(0, 0, w, h); g.fillStyle = '#3b2412'; g.font = 'bold 46px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('ASK ME!', w / 2, h / 2 + 3);
+  }), 0x5a3c20, true);
+  price.position.set(0, 0.88, 0.7); SHOPG.add(price);
+  // the shopkeeper: a gray monkey standing on the ledge; he does not wander
+  SHOP.mx = SHOPG.position.x + Math.sin(rot) * 0.4; SHOP.mz = SHOPG.position.z + Math.cos(rot) * 0.4; SHOP.yaw = SHOP.yaw0 = rot;
+  shopM.g.scale.setScalar(1.0); shopM.g.position.set(SHOP.mx, SHOP.my, SHOP.mz); shopM.g.rotation.y = rot; scene.add(shopM.g);
+  shopBub.sp.position.set(SHOP.mx, SHOP.my + 1.35, SHOP.mz); scene.add(shopBub.sp);
+})();
+
+// ---- what he says ----
+const SHOP_BAD = new RegExp('\\b(' + ['fuck\\w*', 'shit\\w*', 'bitch\\w*', 'asshole', 'bastard', 'dick', 'cock', 'pussy', 'cunt', 'nigg\\w*', 'fag\\w*', 'retard\\w*', 'whore', 'slut', 'porn\\w*', 'sex\\w*', 'nude', 'naked', 'rape\\w*', 'nazi\\w*', 'kill yourself', 'damn', 'crap', 'penis', 'vagina', 'boob\\w*'].join('|') + ')\\b', 'i');
+const SHOP_SILLY = ['Would you rather pay with one giant banana or a thousand tiny ones?', 'If I sell you nothing for free, did you just buy it?', 'Is a shop still a shop if nobody knows what it sells?', 'What costs more, a banana peel or the slip?', 'Do you pay with coins, leaves, or very confident vibes?', 'Would you trust a shopkeeper who stands on a shelf?', 'If I raise my prices, do I also raise my eyebrows?'];
+const SHOP_TRUTH = ['The truth about this shop? I can not tell you yet. Ask me again later!', 'Between you and me, the real truth about this shop is coming soon. Shh!', 'Want the truth about the shop? It is still being written. More later!'];
+const SHOP_JOKES = ['Why did the monkey like the banana? Because it had appeal!', 'What do you call a monkey in a minefield? A baboom! Just kidding, he is fine and hiding in a tree.', 'Why do monkeys love sitting in trees? It is the best branch office.', 'What is a monkey\'s favorite cookie? Chocolate chimp!', 'Why was the banana sad? It had nobody to split with.', 'What do you call a monkey who sells things? A shopkeeper. Hey, that is me!'];
+const SHOP_FACTS = ['A group of monkeys is called a troop.', 'Bananas are berries, but strawberries are not. Botany is weird!', 'Honey never spoils. People have found edible honey in ancient tombs.', 'Octopuses have three hearts.', 'A day on Venus is longer than a year on Venus.', 'Some capuchin monkeys use stones as tools to crack nuts.', 'Sloths can take weeks to digest a single meal.'];
+const SHOP_PICK = a => a[Math.floor(Math.random() * a.length)];
+function shopMusic() {
+  try { if (MUSIC.playing && MUSIC.i >= 0 && MUSIC.tracks[MUSIC.i]) return 'I can hear ' + MUSIC.tracks[MUSIC.i].name + ' playing. Nice choice!'; } catch (e) {}
+  return 'No music is playing. Open the mod menu, go to page 2: music, and pick a song. Or tell me to play song 3!';
+}
+const SHOP_NUMS = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, twenty: 20, hundred: 100 };
+function shopMath(q0) {
+  const q = q0.replace(/\b(zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|hundred)\b/g, w => SHOP_NUMS[w]);
+  const m = q.match(/(-?\d+(?:\.\d+)?)\s*(plus|\+|minus|-|times|multiplied by|x|\*|divided by|over|\/)\s*(-?\d+(?:\.\d+)?)/);
+  if (!m) return '';
+  const a = parseFloat(m[1]), b = parseFloat(m[3]), op = m[2];
+  let r;
+  if (op === 'plus' || op === '+') r = a + b; else if (op === 'minus' || op === '-') r = a - b; else if (op === 'divided by' || op === 'over' || op === '/') { if (b === 0) return 'You can not divide by zero. Even a monkey knows that!'; r = a / b; } else r = a * b;
+  return 'That is ' + (Math.round(r * 10000) / 10000) + '!';
+}
+function shopReply(raw) {
+  const q = ' ' + String(raw || '').toLowerCase().replace(/[^a-z0-9+\-*\/. ]+/g, ' ').replace(/\s+/g, ' ').trim() + ' ';
+  const has = re => re.test(q);
+  if (SHOP_BAD.test(q)) return SHOP_PICK(['Whoa, let us keep it friendly! Ask me something else.', 'Hmm, I only do friendly talk in this shop. Try another question!', 'That is not shop talk. Ask me about bananas instead!']);
+  if (has(/\b(shop|store|buy|sell|selling|price|prices|cost|costs|how much|cheap|expensive|free|coin|coins|money|sale|discount|stock|for sale|items?|goods|pay|purchase)\b/)) {
+    SHOP.silly++; return (SHOP.silly % 2) ? SHOP_PICK(SHOP_SILLY) : SHOP_PICK(SHOP_TRUTH);
+  }
+  const pm = q.match(/\bplay (?:song |number |track )?(\d)\b/);
+  if (pm) { try { const n = parseInt(pm[1], 10); if (n >= 1 && n <= 7) { musicPlay(n - 1); return 'Playing Song ' + n + '! Enjoy!'; } } catch (e) {} return 'I only know songs 1 to 7.'; }
+  if (has(/\b(stop|pause|turn off|shut off) (the |this )?(music|song)\b/)) { try { musicStop(); } catch (e) {} return 'Okay, music off.'; }
+  if (has(/\b(next|skip) (song|track)\b/)) { try { musicStep(1); } catch (e) {} return 'Next song coming up!'; }
+  if (has(/\b(play|start) (some |the )?(music|songs?)\b/)) { try { musicPlay(0); } catch (e) {} return 'Here comes Song 1!'; }
+  if (has(/\b(music|song|songs|playing|hear)\b/)) return shopMusic();
+  const ar = shopMath(q); if (ar) return ar;
+  if (has(/\b(how to|how do i|how can i|help|tutorial|controls?|how does this work)\b/) || has(/\b(move|walk|climb|swing|jump|fly|run|crawl)\b/)) return 'Swing your arms to push off the ground, walls and trees. On a keyboard use Q and E or left and right click. In VR, swing both arms. Walking is just arm swinging, monkey style!';
+  if (has(/\b(mirror)\b/)) return 'The mirror is on the back wall of this stump. Go look at yourself, handsome ape!';
+  if (has(/\b(computer|pc|screen)\b/)) return 'The old computer in the stump lets you pick rooms and settings. Press its keys!';
+  if (has(/\b(menu|mods?)\b/)) return 'Press Tab or the backtick key for the mod menu. In VR, press the Y button on your left controller.';
+  if (has(/\b(mic|microphone|voice chat)\b/)) return 'Turn on the Mic row in the mod menu. A little speaker next to your head in the mirror grows and shakes when you talk!';
+  if (has(/\b(modes?|normal|test room)\b/)) return 'There are two modes, Normal and Test. Use the board on the back wall to pick one.';
+  if (has(/\b(shout|scream|yell)\b/)) return 'Press T to shout! Or A, B or X on your VR controller.';
+  if (has(/\b(flashlight|light)\b/)) return 'Press F for the flashlight.';
+  if (has(/^ (hi|hello|hey|yo|sup|hiya|howdy|hola|good (morning|afternoon|evening))\b/)) return SHOP_PICK(['Hello there! Welcome to the shop!', 'Hey! Ooh, a customer! Ask me anything.', 'Hi hi! I am the shop monkey. What is on your mind?']);
+  if (has(/\bhow are you|how is it going|how are things|whats up|what is up\b/)) return SHOP_PICK(['I am great! I just ate a banana.', 'Doing wonderful, thanks for asking! And you?']);
+  if (has(/\b(your name|who are you|what are you)\b/)) return 'I am Kip, the shop monkey! I sit on this shelf and answer questions.';
+  if (has(/\bmy name is\b/)) return 'Nice to meet you! Welcome to the stump.';
+  if (has(/\b(how old|your age)\b/)) return 'I am about one hundred banana peels old.';
+  if (has(/\b(joke|funny|make me laugh)\b/)) return SHOP_PICK(SHOP_JOKES);
+  if (has(/\b(fact|tell me something|something interesting|did you know)\b/)) return SHOP_PICK(SHOP_FACTS);
+  if (has(/\briddle\b/)) return 'What has hands but can not clap? A clock! Okay, your turn.';
+  if (has(/\b(banana|bananas)\b/)) return 'Bananas are the best. Fun fact: they are berries!';
+  if (has(/\b(favorite|favourite|best) (color|colour)\b/)) return 'Banana yellow, obviously.';
+  if (has(/\b(favorite|favourite|best) (food|snack|fruit)\b/)) return 'Bananas! Then more bananas.';
+  if (has(/\b(favorite|favourite|best) (animal)\b/)) return 'Monkeys. I am a little biased.';
+  if (has(/\b(favorite|favourite|best) (game)\b/)) return 'THV, of course. I live in it!';
+  if (has(/\b(monkey|monkeys|ape|apes|gorilla|chimp)\b/)) return SHOP_PICK(['Monkeys are great climbers and very clever. Ask me a fact!', 'I love monkeys. A group of them is called a troop.']);
+  if (has(/\b(what time|the time|what is the time)\b/)) { const d = new Date(); return 'It is ' + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + ' where you are.'; }
+  if (has(/\b(what day|the date|today)\b/)) { const d = new Date(); return 'Today is ' + d.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }) + '.'; }
+  if (has(/\bweather\b/)) return 'I live inside a tree stump, so it is always cozy and dry.';
+  if (has(/\b(where am i|where are we|where is this)\b/)) return 'You are inside a hollow stump in the forest. Cozy, right?';
+  if (has(/\b(who made|who built|who created)\b/)) return 'The people who made THV built me. I just stand here looking handsome.';
+  if (has(/\b(are you real|are you ai|are you a robot|are you alive|are you smart)\b/)) return 'I am a built-in shop monkey, not a real AI. So I only know some things, but I try!';
+  if (has(/\bcount to (\d+)/)) { const n = Math.min(10, parseInt(q.match(/count to (\d+)/)[1], 10)); let s = ''; for (let i = 1; i <= n; i++) s += i + (i < n ? ', ' : '!'); return s; }
+  if (has(/\b(sing|song for me)\b/)) return 'La la la, bananas all day, swinging through the trees, hooray!';
+  if (has(/\b(dance)\b/)) return 'I would dance, but I am standing on a shelf. Wobble wobble!';
+  if (has(/\b(story)\b/)) return 'Once upon a time a monkey found a banana. The end. Short story, big flavor!';
+  if (has(/\b(thank|thanks|thx)\b/)) return 'You are welcome!';
+  if (has(/\b(bye|goodbye|see you|later|gtg)\b/)) return 'Bye bye! Come back soon!';
+  if (has(/\b(love you|you are cool|you are great|you are awesome|nice)\b/)) return 'Aww, thanks! You are pretty cool yourself.';
+  if (has(/\b(stupid|dumb|ugly|hate you|idiot|loser)\b/)) return 'Ouch! But I still like you.';
+  if (has(/\b(yes|yeah|yep|no|nope|okay|ok)\b/) && q.trim().split(' ').length <= 2) return 'Alright! Anything else?';
+  return SHOP_PICK(['Ooh, good question! I am just a shop monkey with a small brain. Try asking about the game, bananas, music, or a joke!', 'Hmm, I do not know that one. Ask me for a joke, a fact, or how to play!', 'My monkey brain is not sure. Try me on jokes, facts, math, or the game!']);
+}
+
+// ---- the speech bubble and the voice ----
+function shopBubble(text) {
+  const g = shopBub.cv.getContext('2d'); if (!g) return;
+  g.clearRect(0, 0, 512, 256);
+  const words = String(text).split(' '), lines = []; let cur = '';
+  words.forEach(w => { if ((cur + ' ' + w).trim().length > 24 && cur) { lines.push(cur); cur = w; } else cur = (cur + ' ' + w).trim(); }); if (cur) lines.push(cur);
+  const shown = lines.slice(0, 6), bh = Math.min(230, 40 + shown.length * 38);
+  g.fillStyle = 'rgba(255,255,255,0.96)'; g.strokeStyle = '#3b2412'; g.lineWidth = 6;
+  g.beginPath(); g.rect(8, 8, 496, bh); g.fill(); g.stroke();
+  g.fillStyle = '#2a1a0c'; g.font = 'bold 32px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  shown.forEach((l, i) => g.fillText(l, 256, 8 + 30 + 20 + i * 38 - (shown.length > 1 ? 10 : 0)));
+  shopBub.tex.needsUpdate = true; shopBub.sp.visible = true; SHOP.last = String(text);
+}
+function shopSpeak(text) {
+  if (!SHOP.voice) return;
+  try {
+    const ss = window.speechSynthesis; if (!ss || typeof window.SpeechSynthesisUtterance !== 'function') return;
+    ss.cancel(); const u = new window.SpeechSynthesisUtterance(String(text)); u['pit' + 'ch'] = 1.7; u.rate = 1.08; u.volume = 0.9; ss.speak(u);
+  } catch (e) {}
+}
+function shopSay(text) {
+  SHOP.state = 'talking'; SHOP.bub = Math.max(3.5, String(text).length * 0.07); SHOP.t0 = 0;
+  shopBubble(text); shopSpeak(text); shopTypeHide();
+}
+function shopAnswer(heard) { SHOP.state = 'thinking'; SHOP.heard = ''; shopSay(shopReply(heard)); }
+
+// ---- a text box as a backup when the microphone can not be used (or when you press /) ----
+const shopTypeEl = document.createElement('div'); shopTypeEl.hidden = true;
+shopTypeEl.style.cssText = 'position:fixed;left:50%;bottom:14%;transform:translateX(-50%);z-index:30;background:rgba(20,14,8,.92);border:2px solid #e8c36a;border-radius:10px;padding:8px 10px;font:16px sans-serif';
+const shopIn = document.createElement('input'); shopIn.type = 'text'; shopIn.maxLength = 120; shopIn.placeholder = 'Ask the shop monkey...'; shopIn.autocomplete = 'off';
+shopIn.style.cssText = 'width:min(60vw,380px);font:16px sans-serif;padding:6px 8px;border-radius:6px;border:1px solid #888';
+const shopGo = document.createElement('button'); shopGo.type = 'button'; shopGo.textContent = 'Ask'; shopGo.style.cssText = 'margin-left:8px;font:16px sans-serif;padding:6px 14px;border-radius:6px;border:0;background:#e8c36a;color:#3b2412;font-weight:bold';
+shopTypeEl.appendChild(shopIn); shopTypeEl.appendChild(shopGo); document.body.appendChild(shopTypeEl);
+function shopTypeShow() { if (renderer.xr.isPresenting) return; shopTypeEl.hidden = false; SHOP.typed = true; try { if (document.exitPointerLock) document.exitPointerLock(); shopIn.value = ''; shopIn.focus(); } catch (e) {} }
+function shopTypeHide() { shopTypeEl.hidden = true; try { shopIn.blur(); } catch (e) {} }
+function shopSubmit() { const v = shopIn.value; shopIn.value = ''; if (!v.trim()) return; SHOP.typed = false; shopAnswer(v); }
+shopIn.addEventListener('keydown', e => { e.stopPropagation(); if (e.code === 'Enter') { e.preventDefault(); shopSubmit(); } else if (e.code === 'Escape') { SHOP.state = 'idle'; SHOP.typed = false; shopTypeHide(); } });
+shopIn.addEventListener('keyup', e => e.stopPropagation());
+shopGo.addEventListener('click', shopSubmit);
+
+// ---- hearing: the browser's speech recognition. he waits until you stop talking ----
+function shopRecStart() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition; if (!SR) return false;
+  try {
+    const r = new SR(); r.lang = 'en-US'; r.interimResults = true; r.continuous = true; r.maxAlternatives = 1;
+    r.onresult = e => { let txt = ''; for (let i = 0; i < e.results.length; i++) txt += e.results[i][0].transcript + ' '; SHOP.heard = txt.trim(); SHOP.sil = 0; shopBubble('...'); };
+    r.onerror = e => {
+      if (e.error === 'no-speech' || e.error === 'aborted') return;
+      SHOP.rec = null;
+      if (SHOP.state === 'listening') { shopBubble('I can not hear you here. Type your question instead!'); shopTypeShow(); }
+    };
+    r.onend = () => { SHOP.rec = null; if (SHOP.state === 'listening' && SHOP.heard) shopAnswer(SHOP.heard); };
+    r.start(); SHOP.rec = r; return true;
+  } catch (e) { SHOP.rec = null; return false; }
+}
+function shopRecStop() { const r = SHOP.rec; if (r) { try { r.stop(); } catch (e) {} } }
+const shopOn = () => playing && curMap === 'forest' && shopM.g.visible !== false;
+function shopCanTalk() {                                                // close enough, and the crosshair is on him
+  if (!shopOn()) return false;
+  const dx = SHOP.mx - headPos.x, dy = SHOP.my + 0.45 - headPos.y, dz = SHOP.mz - headPos.z, d = Math.hypot(dx, dy, dz);
+  if (d > SHOP_NEAR) return false;
+  camera.updateMatrixWorld(true); camera.getWorldQuaternion(_avQ); _avF.set(0, 0, -1).applyQuaternion(_avQ);
+  return (dx * _avF.x + dy * _avF.y + dz * _avF.z) / Math.max(d, 1e-6) > 0.93;
+}
+function shopTalk() {
+  if (!shopOn() || SHOP.state === 'listening') return;
+  SHOP.state = 'listening'; SHOP.heard = ''; SHOP.sil = 0; SHOP.t0 = 0; SHOP.typed = false;
+  shopBubble('I am listening...');
+  if (renderer.xr.isPresenting || !shopRecStart()) { if (renderer.xr.isPresenting) shopBubble('I can not hear you in VR yet. Use a keyboard!'); else shopTypeShow(); }
+}
+addEventListener('keydown', e => {
+  if (e.target && e.target.tagName === 'INPUT') return;
+  if (e.code === 'Enter' && shopCanTalk()) { e.preventDefault(); shopTalk(); }
+  else if (e.key === '/' && shopOn() && Math.hypot(SHOP.mx - headPos.x, SHOP.mz - headPos.z) < SHOP_NEAR) { e.preventDefault(); SHOP.state = 'listening'; SHOP.t0 = 0; shopBubble('Type your question!'); shopTypeShow(); }
+});
+renderer.domElement.addEventListener('pointerdown', e => {
+  if (!playing || !desktop || VRSIM.on) return;
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  if (shopCanTalk()) shopTalk();
+});
+
+// ---- every frame ----
+const shopAngDiff = (a, b) => { let d = (b - a + Math.PI) % (Math.PI * 2); if (d < 0) d += Math.PI * 2; return d - Math.PI; };
+function shopFrame(dt) {
+  if (!shopOn()) { if (SHOP.state !== 'idle') { SHOP.state = 'idle'; shopRecStop(); shopTypeHide(); shopBub.sp.visible = false; } return; }
+  SHOP.t += dt;
+  const busy = SHOP.state !== 'idle';
+  if (SHOP.state === 'listening') {
+    if (SHOP.heard) { SHOP.sil += dt; if (SHOP.sil > 1.4) { if (SHOP.rec) { shopRecStop(); window.setTimeout(() => { if (SHOP.state === 'listening' && SHOP.heard) shopAnswer(SHOP.heard); }, 1500); } else shopAnswer(SHOP.heard); SHOP.sil = -99; } }   // he waits until you have been quiet for a moment
+    else { SHOP.t0 += dt; if (SHOP.t0 > (SHOP.typed ? 40 : 9)) { SHOP.state = 'idle'; SHOP.typed = false; shopRecStop(); shopTypeHide(); shopBubble('Hello? Anybody there? Click me to try again.'); SHOP.bub = 3; } }
+  } else if (SHOP.state === 'talking') { SHOP.bub -= dt; if (SHOP.bub <= 0) { SHOP.state = 'idle'; shopBub.sp.visible = false; } }
+  else if (SHOP.state === 'idle' && SHOP.bub > 0) { SHOP.bub -= dt; if (SHOP.bub <= 0) shopBub.sp.visible = false; }
+  // he turns to you while you talk to him, and turns back afterwards
+  const dx = headPos.x - SHOP.mx, dz = headPos.z - SHOP.mz, want = busy ? Math.atan2(dx, dz) : SHOP.yaw0;
+  const rel = Math.max(-1.9, Math.min(1.9, shopAngDiff(SHOP.yaw0, want))), target = SHOP.yaw0 + rel, d = shopAngDiff(SHOP.yaw, target);
+  SHOP.yaw += Math.max(-5 * dt, Math.min(5 * dt, d)); shopM.g.rotation.y = SHOP.yaw;
+  const dy = headPos.y - (SHOP.my + 0.85), look = busy ? Math.atan2(dy, Math.max(0.2, Math.hypot(dx, dz))) : 0;
+  let nod = 0, tilt = 0;
+  if (SHOP.state === 'talking') nod = Math.sin(SHOP.t * 14) * 0.07;
+  let music = false; try { music = !!MUSIC.playing; } catch (e) {}
+  if (music && !busy) tilt = Math.sin(SHOP.t * 5) * 0.06;                // he bobs his head to your music
+  shopM.head.rotation.set(-Math.max(-0.6, Math.min(0.6, look * 0.9)) + nod, 0, tilt);
+  shopM.g.position.y = SHOP.my + Math.sin(SHOP.t * 1.8) * 0.004;
+  shopBub.sp.position.set(SHOP.mx, SHOP.my + 1.35, SHOP.mz);
+  // VR: touch him with a hand
+  if (renderer.xr.isPresenting) {
+    SHOP.cool = Math.max(0, SHOP.cool - dt);
+    for (let i = 0; i < 2; i++) {
+      const hp = _hw[i], near = Math.hypot(hp.x - SHOP.mx, hp.y - (SHOP.my + 0.45), hp.z - SHOP.mz) < 0.5;
+      if (near && !SHOP.hands[i] && SHOP.cool === 0 && SHOP.state === 'idle') { shopTalk(); SHOP.cool = 2; }
+      SHOP.hands[i] = near;
+    }
+  }
+}
+
 forestNodes.push(...scene.children.slice(PC_N0).filter(o => !TEST.nodes.includes(o)));   // the computer, boards and signs hide with the forest (in Base and the Test room)
 pcRefreshAll();                                                          // the screen and the boards have their pictures before the first frame
 // ---------- pick up a monkey: it goes limp like a ragdoll and flops around until it settles, then hops back up. And you can tear it apart ----------
