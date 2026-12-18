@@ -57,7 +57,7 @@ button:focus-visible{outline:3px solid var(--fg);outline-offset:3px}
   <button type="button" id="vrsim">test VR on this screen</button>
   <button type="button" id="enter" disabled>Checking VR support…</button>
   <p id="note" style="font-size:14px;opacity:.8"></p>
-  <p style="font-size:12px;opacity:.6">Build 62</p>
+  <p style="font-size:12px;opacity:.6">Build 63</p>
 </div>
 <div id="help" hidden>Q / E or left / right click: swing an arm (alternate for full power) · W A S D: crawl · V: talk (hold it, when the mic is on push to talk) · T: shout · F: flashlight · G: pick up a monkey · H: arm · Y: head · U: belly · J: pull it apart · N: add a monkey (Test room) · Enter: computer (in the stump) · Tab: mod menu · M or Esc: menu · Drag or ← →: turn</div>
 <div id="err" hidden></div>
@@ -3256,10 +3256,10 @@ const nameTag = new THREE.Group(); nameTag.visible = false;
   nm.scale.x = -1; nameTag.add(nm);                                        // flipped, so it reads correctly in the mirror
 }
 scene.add(onMirrorLayer(nameTag));
-// ---------- your microphone: the speaker icon next to your head in the mirror rises slowly, the louder you talk ----------
+// ---------- your microphone: the speaker icon next to your head in the mirror grows and shakes, the louder you talk ----------
 // The sound is only measured here (never played back, never sent anywhere), so there is no echo.
-const MIC = { state: 'off', note: '', stream: null, src: null, an: null, data: null, raw: 0, level: 0, fake: -1, rise: 0, fade: 0, arcs: -1, bucket: 0, trig: false };
-const MIC_THRESHOLD = 0.12, MIC_RISE_MAX = 0.45;                         // how loud counts as talking; how far (metres) the icon climbs at full volume
+const MIC = { state: 'off', note: '', stream: null, src: null, an: null, data: null, raw: 0, level: 0, fake: -1, size: 0, fade: 0, arcs: -1, bucket: 0, trig: false };
+const MIC_THRESHOLD = 0.12;                                              // how loud counts as talking
 const micActive = () => MIC.state === 'on' && (PCS.mic === 'open' || (PCS.mic === 'push' && (!!keys.KeyV || MIC.trig)));
 function micStart() {
   if (MIC.state === 'on' || MIC.state === 'asking') return;
@@ -3308,8 +3308,8 @@ function micFrame(dt) {
   }
   MIC.raw = raw;
   MIC.level += (raw - MIC.level) * (1 - Math.exp(-(raw > MIC.level ? 14 : 5) * dt));
-  const talking = MIC.level > MIC_THRESHOLD, target = talking ? MIC.level * MIC_RISE_MAX : 0;
-  MIC.rise += Math.max(-0.22 * dt, Math.min(0.3 * dt, target - MIC.rise));   // it climbs slowly and sinks slowly
+  const talking = MIC.level > MIC_THRESHOLD;
+  MIC.size += (raw - MIC.size) * (1 - Math.exp(-(raw > MIC.size ? 40 : 12) * dt));   // the icon's size follows your voice closely, so it is as exact as the mic is
   MIC.fade = Math.max(0, Math.min(1, MIC.fade + (talking ? 4 : -1.6) * dt));
   const b = Math.round(MIC.level * 4);
   if (b !== MIC.bucket) { MIC.bucket = b; if (MODS.open || MODS.vrOpen) refreshMods(); }
@@ -3338,9 +3338,12 @@ function micIconFrame() {
   if (!micIcon.visible) return;
   const arcs = MIC.level > 0.6 ? 3 : MIC.level > 0.32 ? 2 : 1, lv = MIC.level > 0.75 ? 3 : MIC.level > 0.45 ? 2 : 1;
   if (arcs * 10 + lv !== MIC.arcs) { MIC.arcs = arcs * 10 + lv; micIconPaint(arcs, MIC.level); }
-  micIcon.position.set(headPos.x + 0.42, headPos.y + 0.04 + MIC.rise, headPos.z);   // +x is the right-hand side of what the mirror shows you
+  const sz = Math.max(0, Math.min(1, MIC.size)), k = 0.6 + 1.5 * sz;   // it stays in place and just gets bigger, the louder you are
+  const j = 0.03 * sz, jr = () => (Math.random() * 2 - 1);                 // and it shakes more the louder you are
+  micIcon.position.set(headPos.x + 0.3 + 0.12 * k + j * jr(), headPos.y + 0.04 + j * jr(), headPos.z);   // +x is the right-hand side of what the mirror shows you
+  micIcon.rotation.z = 0.14 * sz * jr();
   micIcon.material.opacity = Math.min(1, MIC.fade);
-  const k = 0.9 + 0.3 * MIC.level; micIcon.scale.set(-k, k, 1);   // the mirror turns the picture round, so the icon is drawn flipped to read the right way
+  const kk = k * (1 + 0.05 * sz * jr()); micIcon.scale.set(-kk, kk, 1);   // the mirror turns the picture round, so the icon is drawn flipped to read the right way
 }
 setFur(COS.fur);
 
