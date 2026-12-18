@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>THV</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#101214">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <meta name="claude:search" content="A 3D ape game you can play in a web browser or in VR on a Meta Quest. You move by pushing off the ground, walls and trees with your hands, then play Base (scavenge loot in a dim facility while a big monster ape hunts you) or Normal (free play in the forest). Gray furry apes with light gray faces, big white eyes, two-finger hands, long arms and no legs swing through a walled forest with soft grass. A huge hollow tree stump holds an old green-screen computer with a keyboard you press, game mode buttons, boards and a mirror, and a mod menu offers fly and no-clip.">
 <style>
 /* one dark game look: a small menu over the live 3D arena */
@@ -57,7 +61,7 @@ button:focus-visible{outline:3px solid var(--fg);outline-offset:3px}
   <button type="button" id="vrsim">test VR on this screen</button>
   <button type="button" id="enter" disabled>Checking VR support…</button>
   <p id="note" style="font-size:14px;opacity:.8"></p>
-  <p style="font-size:12px;opacity:.6">Build 65</p>
+  <p style="font-size:12px;opacity:.6">Build 66</p>
 </div>
 <div id="help" hidden>Q / E or left / right click: swing an arm (alternate for full power) · W A S D: crawl · V: talk (hold it, when the mic is on push to talk) · T: shout · F: flashlight · G: pick up a monkey · H: arm · Y: head · U: belly · J: pull it apart · N: add a monkey (Test room) · Enter: computer (in the stump) · Tab: mod menu · M or Esc: menu · Drag or ← →: turn</div>
 <div id="err" hidden></div>
@@ -1557,6 +1561,13 @@ function contactN(p, r) {                        // summed outward normal of eve
   return n;
 }
 
+function sweepMove(p, r, v, dt) {                // move a sphere by v*dt in small steps, resolving after each one; returns true if it touched anything
+  const d = Math.hypot(v.x, v.y, v.z) * dt, n = Math.min(24, Math.max(1, Math.ceil(d / (r * 0.5))));
+  let touched = false;
+  for (let i = 0; i < n; i++) { p.addScaledVector(v, dt / n); if (hit(p, r, true, v)) touched = true; }
+  return touched;
+}
+
 // ---------- Gorilla locomotion: a port of Player.cs from the GorillaLocomotion package (used for your hands and for every ape) ----------
 // Each hand has a "follower" that is stopped by anything solid. While a hand touches a surface, the follower stays where it touched and your body
 // is moved by the opposite of how far the real hand travelled, so you pull yourself along. Let go and you fly off with the average speed of your
@@ -1666,7 +1677,7 @@ function locoUpdate(S, dt, pos, head, hands, o) {
     if (iterCast(S.last[i], ray, _mv, solo, _out)) { S.last[i].copy(_out); col[i] = true; } else S.last[i].copy(cur[i]);
   }
   S.hi = (S.hi + 1) % GL.hist;                                           // average speed of the last 8 frames
-  S.cur.copy(pos).sub(S.lastPos).multiplyScalar(1 / Math.max(dt, 1e-4));
+  S.cur.copy(pos).sub(S.lastPos).multiplyScalar(1 / Math.max(dt, 1 / 240));   // floor: a near-zero frame time must not turn a small move into a fling
   S.avg.addScaledVector(S.cur, 1 / GL.hist).addScaledVector(S.hist[S.hi], -1 / GL.hist);
   S.hist[S.hi].copy(S.cur); S.lastPos.copy(pos);
   if (col[0] || col[1]) {
@@ -1686,6 +1697,7 @@ function locoUpdate(S, dt, pos, head, hands, o) {
 
 // ---------- VR: your hands use that locomotion ----------
 const PL = makeLoco(vel);
+const VR_HEAD_R = 0.25, VR_MAX_FALL = 20;                               // head sphere and top speed, in rig units (scaled by PS)
 const _hw = [new V3(), new V3()], _hq = new THREE.Quaternion(), _hl = new V3();
 function updatePlayer(dt) {
   if (MODS.fly) { flyVR(dt); return; }
@@ -1704,7 +1716,8 @@ function updatePlayer(dt) {
   }
   const wasCol = [PL.col[0], PL.col[1]], p0 = rig.position.clone();
   _hl.copy(headPos);
-  locoUpdate(PL, dt, rig.position, _hl, [tracked[0] ? _hw[0] : null, tracked[1] ? _hw[1] : null], { arm: 1.5 * PS, headR: 0.2 * PS, s: PS, flat: false });
+  const headR = VR_HEAD_R * PS;                                         // ONE head radius for the hand locomotion and the body collision (they used to disagree, so the head was shoved off walls the hands allowed)
+  locoUpdate(PL, dt, rig.position, _hl, [tracked[0] ? _hw[0] : null, tracked[1] ? _hw[1] : null], { arm: 1.5 * PS, headR, s: PS, flat: false });
   const touching = PL.col[0] || PL.col[1];
   const moved = rig.position.distanceTo(p0) / Math.max(dt, 0.001);
   for (let i = 0; i < 2; i++) if (PL.col[i] && !wasCol[i]) { buzz(i, 0.45, 45); playSurfaceHit(0.55, false, PL.last[i]); }
@@ -1713,11 +1726,13 @@ function updatePlayer(dt) {
     vel.y -= 9.8 * dt;
     const airDrag = Math.exp(-0.14 * dt);
     vel.x *= airDrag; vel.z *= airDrag;
-    rig.position.addScaledVector(vel, dt);
+    const sp = vel.length(), cap = VR_MAX_FALL * PS;                      // clamp: nothing ever moves you faster than this
+    if (sp > cap) vel.multiplyScalar(cap / sp);
   }
   camera.getWorldPosition(headPos);
   const before = headPos.clone();
-  if (hit(headPos, 0.28, true, vel)) { const gDrag = Math.exp(-3.2 * dt); vel.x *= gDrag; vel.z *= gDrag; }
+  const airHit = touching ? hit(headPos, headR, true, vel) : sweepMove(headPos, headR, vel, dt);   // swept in the air: a fast fling cannot pass through a trunk or a thin log
+  if (airHit) { const gDrag = Math.exp(-3.2 * dt); vel.x *= gDrag; vel.z *= gDrag; }
   rig.position.add(headPos.sub(before));
   if (rig.position.y < 0) {                                             // the floor
     if (vel.y < -8) playerFall(-vel.y);
@@ -2647,7 +2662,9 @@ function clampSpeed(m) { const h = Math.hypot(vel.x, vel.z); if (h > m) { vel.x 
 function swing(k) {
   ensureAudio();
   if (deskThrow()) return;                                                // holding the monkey: a swing throws it
-  const i = k === 'KeyQ' ? 0 : 1; swingT[i] = 0.25; deskPunch(i);
+  const i = k === 'KeyQ' ? 0 : 1;
+  if (swingT[i] > 0.05) return;                                          // that arm is still mid-swing: mashing one key no longer climbs walls
+  swingT[i] = 0.25; deskPunch(i);
   const N = contactN(P, 0.95);
   const canPush = N.lengthSq() > 0 || coyoteTimer > 0;
   playSurfaceHit(canPush ? 0.75 : 0.2, N.y > 0.5, contactPoint(P, N));
@@ -2674,8 +2691,7 @@ function updateDesktop(dt) {
   }
   vel.y -= 14 * dt;
   const prevVy = vel.y;
-  P.addScaledVector(vel, dt);
-  hit(P, 0.5, true, vel);
+  sweepMove(P, 0.5, vel, dt);                                            // swept: at 12 m/s one frame is 0.6 m, more than the 0.5 m body
   if (P.y <= 0.5 && prevVy < -8) playerFall(-prevVy);
   if (P.y <= 0.5 && prevVy < -4.5) playSurfaceHit(Math.min(1, Math.abs(prevVy) / 12), true, { x: P.x, y: 0, z: P.z });
   P.x = Math.max(-mapHalf + 1, Math.min(mapHalf - 1, P.x)); P.z = Math.max(-mapHalf + 1, Math.min(mapHalf - 1, P.z));
@@ -6288,6 +6304,10 @@ if (navigator.xr) {
   }).catch(noVR);
 } else noVR();
 selectMode('normal');
+</script>
+<script>
+// installable web app: register the service worker on the real site only (not file:// or a sandboxed preview)
+if ('serviceWorker' in navigator && location.protocol === 'https:') addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 </script>
 </body>
 </html>
