@@ -75,7 +75,7 @@ button:focus-visible{outline:3px solid var(--fg);outline-offset:3px}
   <button type="button" id="enter" disabled>Checking VR support…</button>
   <p id="note" style="font-size:14px;opacity:.8"></p>
   <p style="font-size:10px;opacity:.5">"Random Walker Cave Maze" by AaronJOlson and "Gilla - Blood Splatter (VFX)" by stripes, "Procyon lotor : stuffed animal" by harayoki, "Breakfast Toast Pack 3D Model" by qanitaarif0207, sketchfab.com, CC BY 4.0, changed for this game. Helicopter sound: "Helicopter Takeoff" by Larry Lawrence, archive.org, public domain</p>
-  <p style="font-size:12px;opacity:.6">Build 150</p>
+  <p style="font-size:12px;opacity:.6">Build 151</p>
 </div>
 <div id="help" hidden>W A S D: walk, Shift: run, Space: jump · Q / E or left / right click: swing an arm · V: talk (hold it, when the mic is on push to talk) · T: shout · F: flashlight · G: pick up a monkey · H: arm · Y: head · U: belly · I: split it in half · J: pull it apart · N: add a monkey (Test room) · Enter: computer (in the stump) · Tab: mod menu · M or Esc: menu · Drag or ← →: turn</div>
 <div id="err" hidden></div>
@@ -3879,9 +3879,11 @@ function corpseTug(c, M, t, k) { const a = M.tear * k; c.C.rotation.z = 0.10 * a
 const TOY = { N: 5, list: [], n: 0, rd: null, field: null, lbl: null, tex: null, txt: '', win: 0, end: null };
 // ---------- Build 135: toast ("Breakfast Toast Pack 3D Model" by qanitaarif0207, CC BY 4.0). Six kinds, lying in other places every time you join a map. In the caves one more lies beside the door, always in the same place ----------
 const TST = { rd: null, list: [], fix: null, geo: null, mat: null, N: { forest: 12, test: 6, cave: 8 } };
-function toastMesh(k) {
+function toastLoad() {
   if (!TST.geo) { const D = JSON.parse(document.getElementById('toastdata').textContent), t = new THREE.TextureLoader().load(D.c); t.anisotropy = 4; TST.geo = D.m.map(q => packGeo(q, 100000)); TST.mat = new THREE.MeshPhongMaterial({ map: t, specular: 0x1c1610, shininess: 18 }); }
-  const m = new THREE.Mesh(TST.geo[k % 6], TST.mat); m.scale.setScalar(1.45); m.castShadow = true; m.receiveShadow = true; m.visible = false; scene.add(m); return m;
+}
+function toastMesh(k) {
+  toastLoad(); const m = new THREE.Mesh(TST.geo[k % 6], TST.mat); m.scale.setScalar(1.45); m.castShadow = true; m.receiveShadow = true; m.visible = false; scene.add(m); return m;
 }
 const _tsU = new V3(0, 1, 0), _tsN = new V3(), _tsQ = new THREE.Quaternion();
 function toastLay(m, x, y, z, yaw) {                                     // flat on whatever is there, also when that slopes
@@ -5173,13 +5175,13 @@ function startVRSim() {
 // Everything here lives on its own layer that only the mirror's camera draws, so you never see it in front of your own eyes.
 const MIRROR_LAYER = 5, AV_HEAD_Y = BODY_Y + TORSO[1] + 0.085;          // the ape's head centre above its origin
 const FUR_CHOICES = [['grey', 0x86888b], ['brown', 0x7a5638], ['black', 0x2b2b30], ['white', 0xdedcd6], ['gold', 0xc9a24a], ['pink', 0xd98aa6], ['blue', 0x5b86c6]];
-const HAT_CHOICES = ['none', 'cap', 'top hat', 'crown', 'party hat', 'propeller', 'halo', 'beanie', 'cowboy', 'santa hat', 'pumpkin', 'chef', 'guardian hat'];   // Build 96: five new hats
+const HAT_CHOICES = ['none', 'cap', 'top hat', 'crown', 'party hat', 'propeller', 'halo', 'beanie', 'cowboy', 'santa hat', 'pumpkin', 'chef', 'guardian hat', 'toast'];   // Build 96: five new hats
 // ---------- Build 96: coins. Claim 100 free coins a day at the ATM; spend them on hats ----------
 const COIN = { n: 0, last: '', owned: [], atm: null, atmCv: null, atmTex: null, msg: '', msgT: 0, cool: 0 };
 try { Object.assign(COIN, JSON.parse(localStorage.getItem('thv_coins') || '{}')); if (!Array.isArray(COIN.owned)) COIN.owned = []; } catch (e) {}
 const coinSave = () => { try { localStorage.setItem('thv_coins', JSON.stringify({ n: COIN.n, last: COIN.last, owned: COIN.owned })); } catch (e) {} };
 const today = () => { const d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); };
-const SHOP_ITEMS = [['cap', 25], ['beanie', 30], ['party hat', 40], ['pumpkin', 50], ['santa hat', 60], ['cowboy', 75], ['chef', 80], ['top hat', 100], ['propeller', 120], ['crown', 200], ['guardian hat', 150]].map(([kind, price]) => ({ kind, price }));
+const SHOP_ITEMS = [['cap', 25], ['beanie', 30], ['party hat', 40], ['pumpkin', 50], ['santa hat', 60], ['cowboy', 75], ['chef', 80], ['top hat', 100], ['propeller', 120], ['crown', 200], ['guardian hat', 150], ['toast', 150]].map(([kind, price]) => ({ kind, price }));
 function atmDraw() {
   if (!COIN.atmCv) return; const g = COIN.atmCv.getContext('2d'), w = 256, h = 208, can = COIN.last !== today();
   g.fillStyle = '#0f2a1e'; g.fillRect(0, 0, w, h); g.textAlign = 'center'; g.fillStyle = '#5dff9a';
@@ -5319,8 +5321,23 @@ function hatFrame(dt) {
   } catch (e) { /* no sound */ }
 }
 addEventListener('keydown', e => { if (e.code !== 'Space' || !desktop || VRSIM.on || keys.Space || (e.target && e.target.tagName === 'INPUT') || (curMap === 'cave' && coyoteTimer > 0.05)) return; hatGo(); }, true);   // in the caves Space is a hop first, then the hat in the air
+// Build 151: little yellow four-point stars that circle the toast and twinkle
+let TSPK = null;
+function sparkStars() {
+  if (!TSPK) {
+    const N = 16, P = [], C = [], F = [], I = [], star = [[0, 1], [0.2, 0.2], [1, 0], [0.2, -0.2], [0, -1], [-0.2, -0.2], [-1, 0], [-0.2, 0.2]];
+    for (let i = 0; i < N; i++) { const b = P.length / 3; [[0, 0], ...star].forEach(c => { P.push(i / N * 6.283, 0.135 + (i % 3) * 0.022, -0.005 + (i * 7 % N) / N * 0.1); C.push(c[0], c[1]); F.push(i * 2.39); }); for (let k = 0; k < 8; k++) I.push(b, b + 1 + k, b + 1 + (k + 1) % 8); }
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); geo.setAttribute('aC', new THREE.Float32BufferAttribute(C, 2)); geo.setAttribute('aP', new THREE.Float32BufferAttribute(F, 1)); geo.setIndex(I);
+    const mat = new THREE.ShaderMaterial({ uniforms: { t: { value: 0 } }, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      vertexShader: 'attribute vec2 aC; attribute float aP; uniform float t; varying float vA; void main() { float a = position.x + t * 0.9, tw = 0.5 + 0.5 * sin(t * 5.0 + aP * 3.0); vec4 mv = modelViewMatrix * vec4(cos(a) * position.y, position.z + sin(t * 2.0 + aP) * 0.012, sin(a) * position.y, 1.0); mv.xy += aC * 0.022 * length(modelViewMatrix[0].xyz) * (0.3 + tw); vA = 0.6 + 0.4 * tw; gl_Position = projectionMatrix * mv; }',
+      fragmentShader: 'varying float vA; void main() { gl_FragColor = vec4(1.0, 0.84, 0.05, vA); }' });
+    TSPK = { geo, mat };
+  }
+  const m = new THREE.Mesh(TSPK.geo, TSPK.mat); m.frustumCulled = false; m.onBeforeRender = () => { TSPK.mat.uniforms.t.value = performance.now() / 1000 % 1000; }; return m;
+}
 function buildHat(kind) {
   const g = new THREE.Group(); propeller = null; haloNode = null;
+  if (kind === 'toast') { toastLoad(); const t = new THREE.Mesh(TST.geo[3], TST.mat); t.position.set(0, 0.146, -0.005); t.scale.setScalar(1.4); t.rotation.set(-0.06, 0.5, 0.07); t.castShadow = true; const k = sparkStars(); k.position.set(0, 0.165, -0.005); g.add(t, k); }
   const dome = (hex, r) => partMesh(new THREE.SphereGeometry(1, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), avM(hex), 0, 0.1, 0, 0.176 * r, 0.115 * r, 0.168 * r);
   if (kind === 'cap') { g.add(dome(0xd22f2f, 1)); g.add(partMesh(new THREE.BoxGeometry(0.2, 0.012, 0.1), avM(0xa51f1f), 0, 0.11, 0.165, 1, 1, 1, 0.12, 0, 0)); g.add(partMesh(S_LO, avM(0xf1f1f1), 0, 0.212, 0, 0.018, 0.018, 0.018)); }
   if (kind === 'top hat') {
@@ -6581,7 +6598,7 @@ function netFail(L, pc) {                                                // the 
 function netTo(L, m) { if (L.open) { try { L.ev.send(JSON.stringify(m)); } catch (e) {} } else if (L.relay) { const W = NET.who.get(L.id); mqJson('p/' + L.id, { k: 'ev', u: NET.uid, i: ++NET.n, m }, W && W.mq.size ? W.mq : null); } }
 function netAll(m) { NET.links.forEach(L => netTo(L, m)); }
 function netDrop(id, quiet, wait) { const L = NET.links.get(id); if (L) { NET.links.delete(id); voxEnd(L); const pc = L.pc, end = () => { try { if (pc) pc.close(); } catch (e) {} }; if (wait) window.setTimeout(end, wait); else end(); } const p = NET.players.get(id); if (p) { NET.players.delete(id); netGone(p); if (!quiet) netSay(p.name + ' LEFT', 2); LB.muted.delete(id); LB.reported.delete(id); } NET.helloN = Math.min(NET.helloN, 2); netTell(); }
-const NET_BUILD = 150, netMe = () => ({ t: 'me', d: NET_DEV, s: NET.since, b: NET_BUILD, m: playing ? curMap : '', n: PCS.name, c: COS.custom ? rgbHex() : FUR_CHOICES[COS.fur][1], h: COS.hat, f: COS.face, bt: COS.badge ? COS.text : '', bc: COS.tag, k: RANK, hm: isStaff() ? HAM.on : 0 });
+const NET_BUILD = 151, netMe = () => ({ t: 'me', d: NET_DEV, s: NET.since, b: NET_BUILD, m: playing ? curMap : '', n: PCS.name, c: COS.custom ? rgbHex() : FUR_CHOICES[COS.fur][1], h: COS.hat, f: COS.face, bt: COS.badge ? COS.text : '', bc: COS.tag, k: RANK, hm: isStaff() ? HAM.on : 0 });
 function netEvent(L, m) {
   if (m.t === 'bye') { const q = NET.players.get(L.id); netDrop(L.id, !!(q && q.going)); return; } if (LB.reported.has(L.id)) return; let p = NET.players.get(L.id);
   if (m.t === 'me') {
@@ -6978,9 +6995,9 @@ function glassEnv() {                                                    // one 
   const HX = -0.3, HW = 6.6, HZ = hz - 0.30, HY = [0.20, 0.94]; bx('wood', HW, 1.78, 0.05, HX, 0, hz - 0.05, 0x24463a, 0.7); for (let i = 0; i <= 5; i++) bx('wood', 0.07, 1.78, 0.56, HX - HW / 2 + i * HW / 5, 0, HZ, DARK, 0.9); for (const y of [0, HY[1] - 0.06]) bx('wood', HW, y ? 0.06 : 0.20, 0.60, HX, y, HZ - 0.01, 0x8a5c34, 0.9); bx('wood', HW + 0.16, 0.12, 0.70, HX, 1.72, HZ - 0.02, OAK, 0.9); sol(HX, 0, HZ, HW + 0.1, HY[1], 0.60); sol(HX, 1.72, HZ, HW + 0.16, 0.12, 0.70); sol(HX, 0, hz - 0.10, HW, 1.84, 0.22); for (let i = 0; i <= 5; i++) sol(HX - HW / 2 + i * HW / 5, 0, HZ, 0.07, 1.78, 0.56); sh(HX, HZ - 0.45, HW + 0.4, 0.9);
   bx('plain', HW - 0.2, 0.02, 0.05, HX, 1.70, HZ - 0.26, 0xfff0c8, 0); face(1.7, 0.46, HX, 2.16, hz - 0.06, Math.PI, pic(448, 122, (g, w, h) => { g.fillStyle = '#7e2a24'; g.fillRect(0, 0, w, h); g.strokeStyle = '#e9c04a'; g.lineWidth = 7; g.strokeRect(7, 7, w - 14, h - 14); txt(g, 'HATS', w / 2, h / 2 + 4, 'bold 78px Georgia, serif', '#ffe3a0', '#4a120c', 8); }));
   SHOP_ITEMS.forEach((it, k) => {
-    const big = k === 9, col = k === 10 ? 4 : k % 5, row = k < 5 ? 1 : 0; let lx = HX + HW / 2 - (col + 0.5) * HW / 5, y0 = HY[row], lz = HZ - 0.03; if (!big && row === 0) lx = HX + HW / 2 - (col + 0.5) * HW / 5; if (big) { lx = 0.6; lz = 0.35; y0 = 0; }
+    const big = k === 9 || it.kind === 'toast', col = k === 10 ? 4 : k % 5, row = k < 5 ? 1 : 0; let lx = HX + HW / 2 - (col + 0.5) * HW / 5, y0 = HY[row], lz = HZ - 0.03; if (!big && row === 0) lx = HX + HW / 2 - (col + 0.5) * HW / 5; if (big) { lx = 0.6; lz = k === 9 ? 0.35 : -0.8; y0 = 0; }
     let top; if (big) { cy(0.40, 0.46, 0.10, lx, 0, lz, DARK, { key: 'wood', n: 24 }); cy(0.30, 0.34, 0.56, lx, 0.10, lz, 0xe9dcc4, { n: 24 }); cy(0.38, 0.33, 0.07, lx, 0.66, lz, GOLD, { n: 24 }); sp(0.27, lx, 0.72, lz, 0x8c1f2c, 1, 0.32, 1); top = 0.80; sol(lx, 0, lz, 0.72, 0.78, 0.72); sh(lx, lz, 1.5, 1.5); } else { cy(0.10, 0.12, 0.03, lx, y0, lz, DARK, { n: 18 }); cy(0.028, 0.035, 0.10, lx, y0 + 0.03, lz, 0xc9a273, { n: 10 }); sp(0.118, lx, y0 + 0.20, lz, 0xd8b588, 1, 1.12, 1); top = y0 + 0.23; }
-    const hat = buildHatDisplay(it.kind), sc = big ? 2.0 : 1.15; hat.scale.setScalar(sc); hat.position.set(RX + lx, top - 0.1 * sc + (big ? 0.02 : 0.035), RZ + lz); hat.rotation.y = Math.PI; SHOPG.add(hat);
+    const hat = buildHatDisplay(it.kind), sc = it.kind === 'toast' ? 1.7 : big ? 2.0 : 1.15; hat.scale.setScalar(sc); hat.position.set(RX + lx, it.kind === 'toast' ? top + 0.05 - 0.146 * sc : top - 0.1 * sc + (big ? 0.02 : 0.035), RZ + lz); hat.rotation.y = Math.PI; SHOPG.add(hat);
     const cv = document.createElement('canvas'); cv.width = 192; cv.height = 86; const tex = new THREE.CanvasTexture(cv), pm = face(big ? 0.44 : 0.34, big ? 0.2 : 0.15, lx, big ? 0.40 : y0 - (row ? 0.03 : 0.075), big ? lz - 0.335 : HZ - 0.322, Math.PI, tex);
     it.c = new V3(RX + lx, top + 0.10, RZ + lz); it.cv = cv; it.tex = tex; it.hat = hat; it.drawn = '';
   });
@@ -7164,7 +7181,7 @@ function kipThink(raw) {                                                 // the 
   if (has(/\b(hats?|sell|selling|for sale|prices|stock|items?|goods|menu)\b/) && has(/\b(what|which|all|list|show|sell|selling|have|prices|for sale|do you)\b/) && !has(/\bmod\b/)) return 'I sell hats! ' + kipCap(srt.map(z => z.kind + ' ' + z.price).join(', ')) + '. Ask me about any of them!'; if (has(/\bwhat .*\b(shop|store)\b|\b(buy|shop) (something|anything|here)\b/)) return 'This is my hat shop! You have ' + COIN.n + ' coins. Ask: what can I buy?';
   if (it && short) { KIP.item = it; return kipBuy(it); }
   // the game right now
-  if (has(/\bhow many monkeys?\b|\bmonkeys? (are )?(alive|left)\b/)) { const v = bots.filter(b => b.g.visible || b.split), a = v.filter(b => !b.dead && !b.split); return 'I count ' + a.length + (a.length === 1 ? ' monkey' : ' monkeys') + ' alive' + (v.length > a.length ? ', and ' + (v.length - a.length) + ' that had a bad day.' : '.'); } if (has(/\bmy health\b|\bam i (hurt|okay|alive)\b/)) return 'You have ' + Math.round(HLT.v) + ' of 100 health.' + (HLT.v < 50 ? ' Take a rest!' : ' Looking healthy!'); if (has(/\b(what|which) (build|version|update)\b|\bwhat is new\b/)) return 'This is Build 150. New: songs in the caves, name tags that open with a code, two sparkly staff hammers, staff vents, a body that leans with you, a floppy pool monkey, a blind monster, bigger caves, a swim monkey, online works on more Wi-Fis, drowning music, friends online, voice chat, high fives, the pool, an old song in the caves, and a smarter me!';
+  if (has(/\bhow many monkeys?\b|\bmonkeys? (are )?(alive|left)\b/)) { const v = bots.filter(b => b.g.visible || b.split), a = v.filter(b => !b.dead && !b.split); return 'I count ' + a.length + (a.length === 1 ? ' monkey' : ' monkeys') + ' alive' + (v.length > a.length ? ', and ' + (v.length - a.length) + ' that had a bad day.' : '.'); } if (has(/\bmy health\b|\bam i (hurt|okay|alive)\b/)) return 'You have ' + Math.round(HLT.v) + ' of 100 health.' + (HLT.v < 50 ? ' Take a rest!' : ' Looking healthy!'); if (has(/\b(what|which) (build|version|update)\b|\bwhat is new\b/)) return 'This is Build 151. New: a toast hat, songs in the caves, name tags that open with a code, two sparkly staff hammers, staff vents, a body that leans with you, a floppy pool monkey, a blind monster, bigger caves, a swim monkey, online works on more Wi-Fis, drowning music, friends online, voice chat, high fives, the pool, an old song in the caves, and a smarter me!';
   // what he knows
   let best = null, bs = 0; const ws = q.trim().split(' '); KIP_W.forEach(([o, a]) => { let s = 0; ws.forEach(w => { const v = o.get(w) || (w.endsWith('s') && o.get(w.slice(0, -1))); if (v) s += v; }); if (s > bs) { bs = s; best = a; } }); if (bs >= 2) return typeof best === 'function' ? best() : best; KIP.half = bs >= 1 ? best : null; return '';
 }
