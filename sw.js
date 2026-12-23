@@ -1,6 +1,6 @@
 // THV service worker: the page is fetched fresh when online (new builds show at once, no ?v= needed);
 // icons and three.js come from the cache; offline, the last saved page still starts.
-const CACHE = 'thv-b145';
+const CACHE = 'thv-b146';
 const CORE = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-512-maskable.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== CACHE).map(x => caches.delete(x)))).then(() => self.clients.claim())); });
