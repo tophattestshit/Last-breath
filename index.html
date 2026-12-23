@@ -2343,7 +2343,7 @@ function locoUpdate(S, dt, pos, head, hands, o) {
   S.hist[S.hi].copy(S.cur); S.lastPos.copy(pos);
   if (col[0] || col[1]) {
     const sp = S.avg.length();
-    if (sp > GL.limit * o.s) S.vel.copy(S.avg).multiplyScalar(sp * GL.mul > GL.maxJump * o.s ? GL.maxJump * o.s / sp : GL.mul);
+    if (sp > GL.limit * o.s) { S.vel.copy(S.avg).multiplyScalar(sp * GL.mul > GL.maxJump * o.s ? GL.maxJump * o.s / sp : GL.mul); if (o.power) { S.vel.x *= o.power; S.vel.z *= o.power; } }
   }
   for (let i = 0; i < 2; i++) {                                          // a follower that got left far behind lets go
     if (col[i] && hands[i] && S.last[i].distanceTo(cur[i]) > GL.unstick * o.s) {
@@ -2352,12 +2352,13 @@ function locoUpdate(S, dt, pos, head, hands, o) {
     }
   }
   if (o.flat && S.vel.y > 0) S.vel.y = 0;
+  S.coast = col[0] || col[1] ? 0.35 : Math.max(0, (S.coast || 0) - dt);       // a push you have just made carries you on
   S.was[0] = S.col[0] = col[0]; S.was[1] = S.col[1] = col[1];
   S.lastPos.copy(pos);
 }
 
 // ---------- VR: your hands use that locomotion ----------
-const PL = makeLoco(vel);
+const PL = makeLoco(vel), MOVE_POWER = 1.55;
 const VR_HEAD_R = 0.25, VR_MAX_FALL = 20;                               // head sphere and top speed, in rig units (scaled by PS)
 const _hw = [new V3(), new V3()], _hpv = [new V3(), new V3()], _hq = new THREE.Quaternion(), _hl = new V3();
 const _gh = new V3(), _gb = new V3();
@@ -2383,7 +2384,7 @@ function updatePlayer(dt) {
   const wasCol = [PL.col[0], PL.col[1]], p0 = rig.position.clone();
   _hl.copy(headPos);
   const headR = VR_HEAD_R * PS;                                         // ONE head radius for the hand locomotion and the body collision (they used to disagree, so the head was shoved off walls the hands allowed)
-  locoUpdate(PL, dt, rig.position, _hl, [tracked[0] && HATF.t <= 0 ? _hw[0] : null, tracked[1] && HATF.t <= 0 ? _hw[1] : null], { arm: 1.5 * PS * VRFIT.reach, headR, s: PS, flat: false });
+  locoUpdate(PL, dt, rig.position, _hl, [tracked[0] && HATF.t <= 0 ? _hw[0] : null, tracked[1] && HATF.t <= 0 ? _hw[1] : null], { arm: 1.5 * PS * VRFIT.reach, headR, s: PS, flat: false, power: MOVE_POWER });
   const touching = HATF.t <= 0 && (PL.col[0] || PL.col[1]); if (POOL.wet > 0.3 && vel.length() > 5 * PS) vel.setLength(5 * PS);   // water holds you back
   const moved = rig.position.distanceTo(p0) / Math.max(dt, 0.001);
   for (let i = 0; i < 2; i++) {
@@ -2412,7 +2413,7 @@ function updatePlayer(dt) {
     if (vel.y < -3) playSurfaceHit(Math.min(1, Math.abs(vel.y) / 10), true, { x: headPos.x, y: 0, z: headPos.z });
     rig.position.y = 0;
     if (vel.y < 0) vel.y = 0;
-    vel.x *= Math.exp(-11 * dt); vel.z *= Math.exp(-11 * dt);   // Build 136: no sliding on your body
+    vel.x *= Math.exp(-(PL.coast > 0 ? 4.5 : 14) * dt); vel.z *= Math.exp(-(PL.coast > 0 ? 4.5 : 14) * dt);   // Build 136: no sliding on your body
   }
   if ((curMap === 'forest' || curMap === 'test') && !SEAT.on && POOL.wet < 0.3 && Math.hypot(before.x - SEAT.x, before.z - SEAT.z) > 0.55) {
     const deck = curMap === 'forest' && Math.abs(before.x - POOL.x) < 8 && Math.abs(before.z - POOL.z) < 4.6 && !poolIn(before.x, before.z), top = supportY(before.x, before.z, rig.position.y - (deck ? -0.07 : 0.08));
