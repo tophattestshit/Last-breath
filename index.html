@@ -75,7 +75,7 @@ button:focus-visible{outline:3px solid var(--fg);outline-offset:3px}
   <button type="button" id="enter" disabled>Checking VR support…</button>
   <p id="note" style="font-size:14px;opacity:.8"></p>
   <p style="font-size:10px;opacity:.5">"Random Walker Cave Maze" by AaronJOlson and "Gilla - Blood Splatter (VFX)" by stripes, "Procyon lotor : stuffed animal" by harayoki, "Breakfast Toast Pack 3D Model" by qanitaarif0207, sketchfab.com, CC BY 4.0, changed for this game. Helicopter sound: "Helicopter Takeoff" by Larry Lawrence, archive.org, public domain</p>
-  <p style="font-size:12px;opacity:.6">Build 154</p>
+  <p style="font-size:12px;opacity:.6">Build 155</p>
 </div>
 <div id="help" hidden>W A S D: walk, Shift: run, Space: jump · Q / E or left / right click: swing an arm · V: talk (hold it, when the mic is on push to talk) · T: shout · F: flashlight · X: flashlight batteries · G: pick up a monkey · H: arm · Y: head · U: belly · I: split it in half · J: pull it apart · N: add a monkey (Test room) · Enter: computer (in the stump) · Tab: mod menu · M or Esc: menu · Drag or ← →: turn</div>
 <div id="err" hidden></div>
@@ -1815,6 +1815,42 @@ function claw(parent, x, z, ang) {                                         // a 
   h.add(m); parent.add(h);
 }
 
+// Build 155: each arm is drawn as one bending piece. A bloodied, bruised or torn arm goes back to its old parts, so the gore still works on it
+const SMOOTH = { list: [], geo: null, mats: new Map(), m: new THREE.Matrix4() };
+function smoothGeo() {
+  if (SMOOTH.geo) return SMOOTH.geo;
+  const AW = 0.86, r0 = 0.0815 * AW, r1 = 0.0615 * AW, r2 = 0.0465 * AW, N = 28, rows = [], pos = [], uv = [], idx = [], si = [], sw = [];
+  for (let k = 4; k >= 1; k--) { const a = k / 4 * 1.5707; rows.push([r0 * Math.sin(a), Math.max(0.002, r0 * Math.cos(a))]); }
+  for (let k = 0; k <= 16; k++) rows.push([-UA * k / 16, r0 + (r1 - r0) * k / 16]);
+  for (let k = 1; k <= 14; k++) rows.push([-UA - FA * k / 14, r1 + (r2 - r1) * k / 14]);
+  for (let k = 1; k <= 4; k++) { const a = k / 4 * 1.5707; rows.push([-UA - FA - r2 * Math.sin(a) * 0.6, Math.max(0.002, r2 * Math.cos(a))]); }
+  let run = 0; rows.forEach(([y, r], j) => { if (j) run += Math.abs(rows[j - 1][0] - y); const t = Math.max(0, Math.min(1, (-UA + 0.085 - y) / 0.17)), q = t * t * (3 - 2 * t);
+    for (let i = 0; i <= N; i++) { const a = i / N * Math.PI * 2; pos.push(Math.cos(a) * r, y, Math.sin(a) * r); uv.push(i / N * 2 * Math.PI * 0.05 / FUR_U, run / FUR_V); si.push(0, 1, 0, 0); sw.push(1 - q, q, 0, 0); } });
+  for (let j = 0; j < rows.length - 1; j++) for (let i = 0; i < N; i++) { const a = j * (N + 1) + i, b = a + 1, c = a + N + 1, d = c + 1; idx.push(a, b, c, b, d, c); }
+  const g = SMOOTH.geo = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4)); g.setIndex(idx); g.computeVertexNormals();
+  const n = g.attributes.normal; for (let j = 0; j < rows.length; j++) { const a = j * (N + 1), b = a + N, x = n.getX(a) + n.getX(b), y = n.getY(a) + n.getY(b), z = n.getZ(a) + n.getZ(b), l = Math.hypot(x, y, z) || 1; n.setXYZ(a, x / l, y / l, z / l); n.setXYZ(b, x / l, y / l, z / l); }   // no seam down the arm
+  return g;
+}
+function smoothMat(src) { let k = SMOOTH.mats.get(src); if (!k) { k = src.clone(); k.skinning = true; SMOOTH.mats.set(src, k); } return k; }
+function smoothArms(ape, bot) {
+  ape.arms.forEach((a, j) => {
+    const up = a.shoulder.children.filter(o => o.isMesh), lo = a.elbow.children.filter(o => o.isMesh); if (up.length !== 1 || lo.length !== 1) return;
+    const bones = [new THREE.Bone(), new THREE.Bone()], sk = new THREE.Skeleton(bones, [new THREE.Matrix4(), new THREE.Matrix4().makeTranslation(0, UA, 0)]), m = new THREE.SkinnedMesh(smoothGeo(), smoothMat(up[0].material));
+    m.userData.smooth = true; m.frustumCulled = false; m.receiveShadow = up[0].receiveShadow; m.bind(sk, new THREE.Matrix4());
+    sk.update = function () { const f = a.f || 1; bones[0].matrixWorld.copy(a.shoulder.matrixWorld).multiply(SMOOTH.m.makeScale(f, a.k1 || 1, f)); bones[1].matrixWorld.copy(a.elbow.matrixWorld).multiply(SMOOTH.m.makeScale(f, a.k2 || 1, f)); THREE.Skeleton.prototype.update.call(this); };
+    a.shoulder.add(m);
+    SMOOTH.list.push({ a, j, m, bot, up: up[0], lo: lo[0], ug: up[0].geometry, lg: lo[0].geometry, um: up[0].material, lm: lo[0].material, nu: a.shoulder.children.length, ne: a.elbow.children.length });
+  });
+}
+function smoothFrame() {
+  for (const q of SMOOTH.list) {
+    const a = q.a, b = q.bot; let ok = a.elbow.visible && a.hand.visible && a.shoulder.children.length === q.nu && a.elbow.children.length === q.ne && q.up.geometry === q.ug && q.lo.geometry === q.lg && !q.up.children.length && !q.lo.children.length;
+    if (ok && b) ok = q.up.material === q.um && q.lo.material === q.lm && !(b.armOff && b.armOff[q.j]) && !(b.cut && b.cut[q.j]);
+    q.m.visible = ok; q.up.visible = q.lo.visible = !ok; if (!ok) continue;
+    const src = q.up.material, k = smoothMat(src); if (k.map !== src.map) { k.map = src.map; k.needsUpdate = true; } if (k.color && src.color) k.color.copy(src.color); if (q.m.material !== k) q.m.material = k;
+    q.m.layers.mask = q.up.layers.mask; q.m.castShadow = q.up.castShadow;
+  }
+}
 function makeApe(furHex, look = {}) {
   const mon = look.kind === 'monster', fur = furMaterial(furHex), W = look.bulk || 1;
   const eyeMat = EYE_MATS[mon ? 'monster' : 'ape'];
@@ -2492,7 +2528,7 @@ const SWM = { m: null, st: 'home', t: 0, pos: new V3(), vel: new V3(), from: new
 const _swA = new V3(), _swB = new V3(), _swC = new V3();
 function swimBuild() {
   SWM.home.set(POOL.x + 2.0, POOL.D, POOL.z + POOL.hz + 0.68); SWM.pos.copy(SWM.home);
-  const m = SWM.m = makeApe(0x9a6438); m.g.rotation.order = 'YXZ'; if (m.shadow) m.shadow.visible = false;
+  const m = SWM.m = makeApe(0x9a6438); smoothArms(m); m.g.rotation.order = 'YXZ'; if (m.shadow) m.shadow.visible = false;
   const stripes = canvasTex(256, 64, (g, w, h) => { g.fillStyle = '#e8362c'; g.fillRect(0, 0, w, h); g.fillStyle = '#fdf6ea'; for (let i = 0; i < 8; i++) g.fillRect(i * 32 + 8, 0, 12, h); g.fillStyle = '#1c4f8c'; g.fillRect(0, 0, w, 9); }, 1, 1);
   const cloth = new THREE.MeshLambertMaterial({ map: stripes, side: THREE.DoubleSide }), ring = new THREE.Mesh(new THREE.CylinderGeometry(0.172, 0.150, 0.19, 24, 1, true), cloth), seat = new THREE.Mesh(new THREE.CircleGeometry(0.150, 24), new THREE.MeshLambertMaterial({ color: 0xb02a22, side: THREE.DoubleSide }));
   ring.scale.z = 0.82; ring.position.y = -0.11; seat.rotation.x = Math.PI / 2; seat.scale.y = 0.82; seat.position.y = -0.205; m.torso.add(ring, seat);
@@ -5496,7 +5532,7 @@ const saveCos = () => { try { localStorage.setItem('thv_cos', JSON.stringify(COS
 const onMirrorLayer = o => { o.traverse(c => c.layers.set(MIRROR_LAYER)); return o; };
 
 const rgbHex = () => (Math.round(COS.rgb[0] / 9 * 255) << 16) | (Math.round(COS.rgb[1] / 9 * 255) << 8) | Math.round(COS.rgb[2] / 9 * 255);   // colour 0 to 9 per channel
-const avatar = makeApe(COS.custom ? rgbHex() : FUR_CHOICES[COS.fur][1], {});
+const avatar = makeApe(COS.custom ? rgbHex() : FUR_CHOICES[COS.fur][1], {}); smoothArms(avatar);
 avatar.g.scale.setScalar(1.4); scene.add(onMirrorLayer(avatar.g));
 const avGold = new THREE.MeshPhongMaterial({ color: 0xffc83a, specular: 0xffffff, shininess: 140, emissive: 0x4a2c00 });
 const avM = (hex, extra) => new THREE.MeshLambertMaterial(Object.assign({ color: hex }, extra || {}));
@@ -5847,7 +5883,7 @@ avatar.arms.forEach((a, j) => a.hand.traverse(o => { if (o.isMesh && o.geometry 
 const _avR = new V3();
 function stretchArm(arm, k1, k2 = k1, f = 1) {                           // long ape arms: the upper arm (k1) and forearm (k2) grow along their length, f makes them thinner; the hand keeps its size
   if (arm.k1 === k1 && arm.k2 === k2 && arm.f === f) return; arm.k1 = k1; arm.k2 = k2; arm.f = f;
-  arm.shoulder.children.forEach(o => { if (o.isMesh) o.scale.set(f, k1, f); });
+  arm.shoulder.children.forEach(o => { if (o.isMesh && !o.userData.smooth) o.scale.set(f, k1, f); });
   arm.elbow.children.forEach(o => { if (o.isMesh) o.scale.set(f, k2, f); });
   arm.elbow.position.y = -UA * k1; arm.hand.position.y = -FA * k2;
 }
@@ -6951,7 +6987,7 @@ function netFail(L, pc) {                                                // the 
 function netTo(L, m) { if (L.open) { try { L.ev.send(JSON.stringify(m)); } catch (e) {} } else if (L.relay) { const W = NET.who.get(L.id); mqJson('p/' + L.id, { k: 'ev', u: NET.uid, i: ++NET.n, m }, W && W.mq.size ? W.mq : null); } }
 function netAll(m) { NET.links.forEach(L => netTo(L, m)); }
 function netDrop(id, quiet, wait) { const L = NET.links.get(id); if (L) { NET.links.delete(id); voxEnd(L); const pc = L.pc, end = () => { try { if (pc) pc.close(); } catch (e) {} }; if (wait) window.setTimeout(end, wait); else end(); } const p = NET.players.get(id); if (p) { NET.players.delete(id); netGone(p); if (!quiet) netSay(p.name + ' LEFT', 2); LB.muted.delete(id); LB.reported.delete(id); } NET.helloN = Math.min(NET.helloN, 2); netTell(); }
-const NET_BUILD = 154, netMe = () => ({ t: 'me', d: NET_DEV, s: NET.since, b: NET_BUILD, m: playing ? curMap : '', n: PCS.name, c: COS.custom ? rgbHex() : FUR_CHOICES[COS.fur][1], h: COS.hat, f: COS.face, bt: COS.badge ? COS.text : '', bc: COS.tag, k: RANK, hm: isStaff() ? HAM.on : 0 });
+const NET_BUILD = 155, netMe = () => ({ t: 'me', d: NET_DEV, s: NET.since, b: NET_BUILD, m: playing ? curMap : '', n: PCS.name, c: COS.custom ? rgbHex() : FUR_CHOICES[COS.fur][1], h: COS.hat, f: COS.face, bt: COS.badge ? COS.text : '', bc: COS.tag, k: RANK, hm: isStaff() ? HAM.on : 0 });
 function netEvent(L, m) {
   if (m.t === 'bye') { const q = NET.players.get(L.id); netDrop(L.id, !!(q && q.going)); return; } if (LB.reported.has(L.id)) return; let p = NET.players.get(L.id);
   if (m.t === 'me') {
@@ -6995,7 +7031,7 @@ addEventListener('online', () => { NET.retry = 0; NET.fail = 0; NET.join = netNo
 const NPL = 36, _nq = new THREE.Quaternion(), _nq2 = new THREE.Quaternion(), _nq3 = new THREE.Quaternion(), _nv = new V3(), _nv2 = new V3(), _nv3 = new V3(), _nIK = { x: 0, z: 0, e: 0 }, PALM = new V3(0, -0.012, -0.036);
 const netPropHat = k => { const a = propeller, b = haloNode, g = buildHat(k), pr = propeller; propeller = a; haloNode = b; return [g, pr]; };
 function netLook(p, name, color, hat, face) {
-  if (!p.m) { p.m = makeApe(color); p.m.g.rotation.order = 'YXZ'; p.m.arms.forEach((a, j) => a.hand.traverse(o => { if (o.isMesh && o.geometry === AV_COARSE[j]) o.geometry = AV_FINE[j]; })); if (p.m.shadow) p.m.shadow.visible = false; p.m.g.visible = false; scene.add(p.m.g); p.blink = 3; p.spk = chestSpeaker(p.m); }
+  if (!p.m) { p.m = makeApe(color); smoothArms(p.m); p.m.g.rotation.order = 'YXZ'; p.m.arms.forEach((a, j) => a.hand.traverse(o => { if (o.isMesh && o.geometry === AV_COARSE[j]) o.geometry = AV_FINE[j]; })); if (p.m.shadow) p.m.shadow.visible = false; p.m.g.visible = false; scene.add(p.m.g); p.blink = 3; p.spk = chestSpeaker(p.m); }
   if (p.color !== color) p.m.fur.color.setHex(color); if (p.hat !== hat) { if (p.hatN) p.m.head.remove(p.hatN); [p.hatN, p.prop] = netPropHat(HAT_CHOICES[hat]); p.m.head.add(p.hatN); } if (p.face !== face) { if (p.faceN) p.m.head.remove(p.faceN); p.faceN = buildFace(FACE_CHOICES[face]); p.m.head.add(p.faceN); }
   if (p.name !== name) { if (p.tag) { p.tag.material.map.dispose(); p.tag.material.dispose(); scene.remove(p.tag); } const t = canvasTex(512, 96, (g, w, h) => { let fs = 72; g.font = 'bold ' + fs + 'px "Trebuchet MS", Arial, sans-serif'; while (fs > 30 && g.measureText(name).width > w - 40) { fs -= 4; g.font = 'bold ' + fs + 'px "Trebuchet MS", Arial, sans-serif'; } g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.lineWidth = 11; g.strokeStyle = 'rgba(8,8,10,0.92)'; g.strokeText(name, w / 2, h / 2 + 3); g.fillStyle = '#ffffff'; g.fillText(name, w / 2, h / 2 + 3); }, 1, 1); p.tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, fog: false })); p.tag.scale.set(0.56, 0.105, 1); p.tag.visible = false; scene.add(p.tag); }
   p.name = name; p.color = color; p.hat = hat; p.face = face;
@@ -7174,7 +7210,7 @@ const SHOPD = { hov: '', dot: null, trig: [false, false], tips: [new V3(), new V
 const SHOP_NEAR = 6;                                                   // how far away you can still talk to him
 const SHOPG = new THREE.Group();
 
-const shopM = makeApe(0x86888b);
+const shopM = makeApe(0x86888b); smoothArms(shopM);
 const shopBub = (() => {
   const cv = document.createElement('canvas'); cv.width = 512; cv.height = 256;
   const tex = new THREE.CanvasTexture(cv), sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
@@ -7535,7 +7571,7 @@ function kipThink(raw) {                                                 // the 
   if (has(/\b(hats?|sell|selling|for sale|prices|stock|items?|goods|menu)\b/) && has(/\b(what|which|all|list|show|sell|selling|have|prices|for sale|do you)\b/) && !has(/\bmod\b/)) return 'I sell hats! ' + kipCap(srt.map(z => z.kind + ' ' + z.price).join(', ')) + '. Ask me about any of them!'; if (has(/\bwhat .*\b(shop|store)\b|\b(buy|shop) (something|anything|here)\b/)) return 'This is my hat shop! You have ' + COIN.n + ' coins. Ask: what can I buy?';
   if (it && short) { KIP.item = it; return kipBuy(it); }
   // the game right now
-  if (has(/\bhow many monkeys?\b|\bmonkeys? (are )?(alive|left)\b/)) { const v = bots.filter(b => b.g.visible || b.split), a = v.filter(b => !b.dead && !b.split); return 'I count ' + a.length + (a.length === 1 ? ' monkey' : ' monkeys') + ' alive' + (v.length > a.length ? ', and ' + (v.length - a.length) + ' that had a bad day.' : '.'); } if (has(/\bmy health\b|\bam i (hurt|okay|alive)\b/)) return 'You have ' + Math.round(HLT.v) + ' of 100 health.' + (HLT.v < 50 ? ' Take a rest!' : ' Looking healthy!'); if (has(/\b(what|which) (build|version|update)\b|\bwhat is new\b/)) return 'This is Build 154. New: quieter steps and longer batteries, a skull beanie and a vent room, flashlight batteries, a toast hat, songs in the caves, name tags that open with a code, two sparkly staff hammers, staff vents, a body that leans with you, a floppy pool monkey, a blind monster, bigger caves, a swim monkey, online works on more Wi-Fis, drowning music, friends online, voice chat, high fives, the pool, an old song in the caves, and a smarter me!';
+  if (has(/\bhow many monkeys?\b|\bmonkeys? (are )?(alive|left)\b/)) { const v = bots.filter(b => b.g.visible || b.split), a = v.filter(b => !b.dead && !b.split); return 'I count ' + a.length + (a.length === 1 ? ' monkey' : ' monkeys') + ' alive' + (v.length > a.length ? ', and ' + (v.length - a.length) + ' that had a bad day.' : '.'); } if (has(/\bmy health\b|\bam i (hurt|okay|alive)\b/)) return 'You have ' + Math.round(HLT.v) + ' of 100 health.' + (HLT.v < 50 ? ' Take a rest!' : ' Looking healthy!'); if (has(/\b(what|which) (build|version|update)\b|\bwhat is new\b/)) return 'This is Build 155. New: smoother monkey arms, quieter steps and longer batteries, a skull beanie and a vent room, flashlight batteries, a toast hat, songs in the caves, name tags that open with a code, two sparkly staff hammers, staff vents, a body that leans with you, a floppy pool monkey, a blind monster, bigger caves, a swim monkey, online works on more Wi-Fis, drowning music, friends online, voice chat, high fives, the pool, an old song in the caves, and a smarter me!';
   // what he knows
   let best = null, bs = 0; const ws = q.trim().split(' '); KIP_W.forEach(([o, a]) => { let s = 0; ws.forEach(w => { const v = o.get(w) || (w.endsWith('s') && o.get(w.slice(0, -1))); if (v) s += v; }); if (s > bs) { bs = s; best = a; } }); if (bs >= 2) return typeof best === 'function' ? best() : best; KIP.half = bs >= 1 ? best : null; return '';
 }
@@ -9954,6 +9990,7 @@ function deskThrow() {                                                   // a sw
 
 
 // ---------- more monkeys: a button in the Test room adds one (up to 10); reset goes back to one with both arms ----------
+bots.forEach(b => smoothArms(b.model, b));                      // the monkeys that are there from the start
 const BOT_MAX = 10, BOT_SHADES = [0x86888b, 0x939491, 0x84868a, 0x97989b, 0x7e8084, 0x8f8d89, 0x888a8e, 0x9a9b9e, 0x8b8d91, 0x95938f];
 function addBot() {
   if (bots.length >= BOT_MAX) return false;
@@ -9961,7 +9998,7 @@ function addBot() {
   model.g.scale.setScalar(scale); scene.add(model.g); model.g.visible = false;
   const b = { g: model.g, model, role: ROLES[i % ROLES.length], scale, pos: new V3(), vel: new V3(), target: new V3(), home: new V3(), last: new V3(), stuckT: 0, climbTop: 0,
     alive: true, out: 0, wait: 0, gesture: '', gestT: 0, stridePhase: i * 1.1, blinkT: 2 + R() * 3, hopCooldown: 0, strafeDir: i % 2 ? 1 : -1, strafeTimer: 1, sway: R() * 6 };
-  bots.push(b);
+  bots.push(b); smoothArms(model, b);
   if (playing && (curMap === 'forest' || curMap === 'test' || curMap === 'cave')) { b.g.visible = true; respawnBot(b); }
   tone(520, 780, 0.1, 'triangle', 0.07); drawBotPanel(); return true;
 }
@@ -10649,7 +10686,7 @@ renderer.setAnimationLoop(() => {
   modsFrame(dt, t);
   realismFrame(dt, t);
   if (bodyView()) { camera.layers.enable(BODY_LAYER); avatar.g.visible = true; updateAvatar(t, true); } else camera.layers.disable(BODY_LAYER);   // your own monkey body
-  if (playing) shoveBodies(); stretchFrame(dt); halvesFrame(); rockFrame(); toastFrame(); poolFrame(dt); poolRadioFrame(dt); batteryFrame(dt); hatFrame(dt); if (playing) bloodFar(dt); trimFrame(); mirrorPass(t, dt);
+  if (playing) shoveBodies(); stretchFrame(dt); halvesFrame(); rockFrame(); toastFrame(); poolFrame(dt); poolRadioFrame(dt); batteryFrame(dt); hatFrame(dt); if (playing) bloodFar(dt); trimFrame(); smoothFrame(); mirrorPass(t, dt);
   const xrBody = renderer.xr.isPresenting && bodyView();
   if (xrBody) { const xc = renderer.xr.getCamera(camera); xc.layers.enable(BODY_LAYER); xc.cameras.forEach(c => c.layers.enable(BODY_LAYER)); avatar.arms.forEach(a => { a.hand.visible = false; }); }   // the headset's eye cameras see your body; your controller hands replace its hands
   renderer.render(scene, camera);
