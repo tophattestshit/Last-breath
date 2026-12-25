@@ -66,7 +66,7 @@ button:focus-visible{outline:3px solid var(--fg);outline-offset:3px}
   <div id="roomrow" role="group" aria-label="Play with friends"><input id="roomin" type="text" maxlength="8" placeholder="ROOM CODE" aria-label="Room code" autocomplete="off" autocapitalize="characters" spellcheck="false"><button type="button" id="roomgo">join</button><button type="button" id="roominv" hidden>invite</button><button type="button" id="roomout" hidden>leave</button><button type="button" id="roommic" hidden>turn mic on</button></div>
   <p id="roomst" style="font-size:14px;font-weight:600" role="status" hidden></p>
   <p id="roomdg" style="font-size:11px;opacity:.65" hidden></p>
-  <button type="button" id="mvfloor">height: real, like Gorilla Tag</button>
+  <button type="button" id="mvfloor">height: monkey</button>
   <button type="button" id="mvpush">push: normal</button>
   <button type="button" id="ownerbtn">tag code</button>
   <button type="button" id="redeembtn">redeem code</button>
@@ -76,7 +76,7 @@ button:focus-visible{outline:3px solid var(--fg);outline-offset:3px}
   <button type="button" id="enter" disabled>Checking VR support…</button>
   <p id="note" style="font-size:14px;opacity:.8"></p>
   <p style="font-size:10px;opacity:.5">"Random Walker Cave Maze" by AaronJOlson and "Gilla - Blood Splatter (VFX)" by stripes, "Procyon lotor : stuffed animal" by harayoki, sketchfab.com, CC BY 4.0, changed for this game. Helicopter sound: "Helicopter Takeoff" by Larry Lawrence, archive.org, public domain</p>
-  <p style="font-size:12px;opacity:.6">Build 161</p>
+  <p style="font-size:12px;opacity:.6">Build 162</p>
 </div>
 <div id="help" hidden>W A S D: walk, Shift: run, Space: jump · Q / E or left / right click: swing an arm · V: talk (hold it, when the mic is on push to talk) · T: shout · F: flashlight · X: flashlight batteries · G: pick up a monkey · H: arm · Y: head · U: belly · I: split it in half · J: pull it apart · N: add a monkey (Test room) · Enter: computer (in the stump) · Tab: mod menu · M or Esc: menu · Drag or ← →: turn</div>
 <div id="err" hidden></div>
@@ -848,18 +848,19 @@ skullRock();
 // ---------- Build 156: the huge tree. Its trunk comes up out of the stump, its limbs reach out over the clearing, and ropes hang from them ----------
 const ROPES = [];
 (function bigTree() {
-  const q = picRnd(73129), leaf = (x, y, z, r, n) => leafPad(WB.oak, x, y, z, r, r * 0.5, n, 1.35, -0.04 + q() * 0.1, [0, 18, 0], [15, 10], q);
+  const q = picRnd(73129), leaf = (x, y, z, r, n) => { addSolid(x, y - r * 0.25, z, r * 1.35, r * 0.45, r * 1.35, 'tree'); leafPad(WB.oak, x, y, z, r, r * 0.5, n, 1.35, -0.04 + q() * 0.1, [0, 18, 0], [15, 10], q); };
+  const wood = (pts, rad) => { for (let i = 0; i + 1 < pts.length; i++) { const a = pts[i], b = pts[i + 1], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / 0.55); for (let k = 0; k <= n; k++) { const t = k / n, r = rad[i] + (rad[i + 1] - rad[i]) * t; if (r < 0.16) continue; addSolid(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - r * 0.85, a[2] + (b[2] - a[2]) * t, r * 1.6, r * 1.7, r * 1.6, 'tree'); } } };   // Build 162: the wood you see is the wood you touch
   tube(WB.bark, [[0, 4.55, 0], [0.15, 7.5, 0.1], [-0.1, 11, -0.1], [-0.2, 15, 0.05], [0.1, 19, 0.2], [0, 23, 0], [0, 25.5, 0]], [4.1, 3.0, 2.55, 2.1, 1.55, 0.9, 0.3], 20, { noise: 0.1, seed: 4.2, uTiles: 8, vLen: 2.6, capEnd: true });
   for (const [a, y] of [[45, 6.2], [135, 6.4], [182, 5.9], [227, 6.5], [272, 6.1], [318, 6.3]]) { const t = a * Math.PI / 180, c = Math.cos(t), n = Math.sin(t);   // roots gripping the rim of the stump (not over the doorways)
     tube(WB.bark, [[c * 2.4, y + 0.8, n * 2.4], [c * 4.4, 5.35, n * 4.4], [c * 5.75, 4.55, n * 5.75], [c * 6.15, 2.6, n * 6.15], [c * 6.5, 0.6, n * 6.5]], [1.15, 0.72, 0.52, 0.34, 0.16], 9, { noise: 0.14, seed: a, uTiles: 2, vLen: 2, capEnd: true }); }
-  addSolid(0, 4.9, 0, 4.8, 19, 4.8, 'tree');
+  for (const [y, h, w] of [[4.9, 2.6, 6.2], [7.5, 3.5, 4.8], [11, 4, 3.9], [15, 4, 3.0], [19, 4, 1.9], [23, 2, 0.8]]) addSolid(0, y, 0, w, h, w, 'tree');
   for (let i = 0; i < 6; i++) {                                          // six great limbs, a rope under each
     const a = (135 + i * 60) * Math.PI / 180, c = Math.cos(a), n = Math.sin(a), sx = -n, sz = c, w = (q() - 0.5) * 1.4, at = (r, y, off) => [c * r + sx * off, y, n * r + sz * off];
     const pts = [at(1.6, 12.2 + (i % 2) * 1.2, 0), at(4.2, 12.6 + (i % 2) * 0.8, w * 0.5), at(6.6, 11.4, w), at(9.0, 10.75, 0), at(11.2, 11.3, -w * 0.6), at(12.8, 12.4, -w)];
+    wood(pts, [1.15, 0.85, 0.62, 0.46, 0.3, 0.12]);
     tube(WB.bark, pts, [1.15, 0.85, 0.62, 0.46, 0.3, 0.12], 10, { noise: 0.1, seed: 9 + i, uTiles: 2, vLen: 2, capEnd: true });
     for (const k of [1, 2, 4]) { const p = pts[k], d = k % 2 ? 1 : -1, e = [p[0] + sx * d * 2.4 + c * 0.8, p[1] + 2.1, p[2] + sz * d * 2.4 + n * 0.8]; tube(WB.bark, [p, [(p[0] + e[0]) / 2, (p[1] + e[1]) / 2 + 0.3, (p[2] + e[2]) / 2], e], [0.34, 0.2, 0.07], 6, { noise: 0.1, seed: i * 7 + k, uTiles: 1, vLen: 1 }); leaf(e[0], e[1] + 0.5, e[2], 2.1, 30); }
     leaf(pts[5][0], pts[5][1] + 0.8, pts[5][2], 2.6, 46); leaf(pts[3][0], pts[3][1] + 2.6, pts[3][2], 2.3, 34);
-    for (const [r, y] of [[5.4, 11.3], [7.8, 10.45]]) addSolid(c * r, y - 0.1, n * r, 1.5, 0.95, 1.5, 'tree');     // you can climb along them
     ROPES.push({ x: c * 9.0, y: 10.35, z: n * 9.0, len: 9.6, p: new V3(c * 9.0, 0.75, n * 9.0), v: new V3(), d: 9.6, parts: null });
   }
   for (let k = 0; k < 26; k++) { const a = k * 2.4, r = k < 4 ? 1.5 : 2.5 + (k % 7) * 1.25; leaf(Math.cos(a) * r, 24.6 - r * 0.62 + q() * 2, Math.sin(a) * r, 3.0, 42); }   // the crown
@@ -2521,8 +2522,13 @@ function updatePlayer(dt) {
   const wasCol = [PL.col[0], PL.col[1]], p0 = rig.position.clone();
   _hl.copy(headPos);
   const headR = (VRFIT.floor ? VR_HEAD_R : 0.18) * PS;                                         // ONE head radius for the hand locomotion and the body collision (they used to disagree, so the head was shoved off walls the hands allowed)
-  if (VRFIT.floor) handsOnGround(dt, tracked, _gHands); else plainHands(tracked, _gHands); ventHands(_gHands);
+  plainHands(tracked, _gHands); ventHands(_gHands);
   locoUpdate(PL, dt, rig.position, _hl, _gHands, { arm: 1.5 * PS * VRFIT.reach, headR, s: PS, flat: false, power: MOVE_POWER });
+  if (!MODS.noclip && !(POOL.wet > 0.05)) {                               // Build 162: a body under the head, so you land on the floor and cannot sink into it
+    camera.getWorldPosition(_gh); const cave = curMap === 'cave' && CAVE.built && _gh.z > -61.9, gy = cave ? Math.max(supportY(_gh.x, _gh.z, rig.position.y + 0.3 * PS), cupFloor(_gh.x, _gh.z, rig.position.y + 0.45)) : supportY(_gh.x, _gh.z, rig.position.y + 0.3 * PS), up = gy + 0.42 * PS - _gh.y;
+    if (up > 0 && up < 1.2) { rig.position.y += up; PL.lastPos.y += up; PL.lastHead.y += up; if (vel.y < 0) vel.y = 0; }
+    camera.getWorldPosition(headPos);
+  }
   const touching = HATF.t <= 0 && (PL.col[0] || PL.col[1]); if (POOL.wet > 0.3 && vel.length() > 5 * PS) vel.setLength(5 * PS);   // water holds you back
   const moved = rig.position.distanceTo(p0) / Math.max(dt, 0.001);
   for (let i = 0; i < 2; i++) {
@@ -2813,7 +2819,7 @@ function kipSit(top) {
   shopM.arms.forEach((a, j) => { const s = j ? 1 : -1, o = {}; armIK(s * a.shoulder.position.x * s, BODY_Y + a.shoulder.position.y, a.shoulder.position.z, s * 0.105, top + 0.115, 0.17, o, false, 1, 0.75); a.shoulder.rotation.set(o.x, 0, o.z); a.elbow.rotation.set(o.e, 0, 0); stretchArm(a, o.k || 1); a.rest = [o.x, o.z, o.e]; });
 }
 // ---------- your own walking settings (start screen) ----------
-const MV = { floor: 0, push: 0, F: [['height: real, like Gorilla Tag', 0], ['height: small monkey', 0.57]], P: [['push: normal', 1], ['push: strong', 1.5], ['push: super', 1.9]] };
+const MV = { floor: 0, push: 0, F: [['height: monkey', 0.47], ['height: floor even closer', 0.55], ['height: your real height', 0]], P: [['push: normal', 1], ['push: strong', 1.5], ['push: super', 1.9]] };
 function moveApply() { MOVE_POWER = MV.P[MV.push][1]; VRFIT.floor = MV.F[MV.floor][1]; const a = document.getElementById('mvfloor'), b = document.getElementById('mvpush'); if (a) a.textContent = MV.F[MV.floor][0]; if (b) b.textContent = MV.P[MV.push][0]; }
 window.setTimeout(() => { const q = document.getElementById('ownerbtn'); if (!q) return; const label = () => { q.textContent = RANK ? 'tag: ' + RANK.toLowerCase() : 'tag code'; }; label();
   q.addEventListener('click', () => {
@@ -2821,7 +2827,7 @@ window.setTimeout(() => { const q = document.getElementById('ownerbtn'); if (!q)
     else { const v = window.prompt('Tag code'); if (!v) return; const r = tagFor(v); if (!r) { window.alert('That is not a code.'); return; } RANK = r; try { localStorage.setItem('thv_owner', v); } catch (e) {} }
     OWNER = RANK === 'OWNER'; setBadgeText(RANK); label(); if (badgeInput) badgeInput.value = COS.text; modsFit(); refreshMods(); ownAll(); const gf = coGift(); if (gf) window.alert(gf + ': 1000 tokens added.'); }); }, 0);
 window.setTimeout(() => { const q = document.getElementById('redeembtn'); if (q) q.addEventListener('click', () => { const v = window.prompt('Shop code'); if (v) window.alert(redeem(v)); }); }, 0);
-window.setTimeout(() => { try { const v = JSON.parse(localStorage.getItem('thv_move2') || '{}'); if (v.floor >= 0 && v.floor < MV.F.length) MV.floor = v.floor; if (v.push >= 0 && v.push < 3) MV.push = v.push; } catch (e) {} moveApply(); for (const [id, k] of [['mvfloor', 'floor'], ['mvpush', 'push']]) { const q = document.getElementById(id); if (q) q.addEventListener('click', () => { MV[k] = (MV[k] + 1) % (k === 'floor' ? MV.F.length : MV.P.length); try { localStorage.setItem('thv_move2', JSON.stringify({ floor: MV.floor, push: MV.push })); } catch (e) {} moveApply(); }); } }, 0);
+window.setTimeout(() => { try { const v = JSON.parse(localStorage.getItem('thv_move3') || '{}'); if (v.floor >= 0 && v.floor < MV.F.length) MV.floor = v.floor; if (v.push >= 0 && v.push < 3) MV.push = v.push; } catch (e) {} moveApply(); for (const [id, k] of [['mvfloor', 'floor'], ['mvpush', 'push']]) { const q = document.getElementById(id); if (q) q.addEventListener('click', () => { MV[k] = (MV[k] + 1) % (k === 'floor' ? MV.F.length : MV.P.length); try { localStorage.setItem('thv_move3', JSON.stringify({ floor: MV.floor, push: MV.push })); } catch (e) {} moveApply(); }); } }, 0);
 // ---------- walking on a touch screen: a stick on the left, jump and punch on the right
 const STK = { x: 0, y: 0, jump: false, id: null, ui: null, knob: null, side: 0 };
 function touchBuild() {
@@ -5145,7 +5151,7 @@ function ropeShow() {                                                     // str
     _rpA.set(r.x, r.y, r.z); _rpB.subVectors(r.p, _rpA).normalize().multiplyScalar(r.len).add(_rpA); ropeSeg(a, _rpA, r.p); ropeSeg(b, r.p, _rpB); k.visible = true; k.position.copy(_rpB); }
 }
 function ropeSwing(r, dt, ax, az) {                                       // one pendulum step for the held (or just let go) rope
-  _rpA.set(r.x, r.y, r.z); const v = r.v; v.y -= 9.8 * dt; v.x += ax * dt; v.z += az * dt; v.multiplyScalar(Math.exp(-(ROPE.on === r ? 0.12 : 1.1) * dt)); if (v.length() > 13) v.setLength(13);
+  _rpA.set(r.x, r.y, r.z); const v = r.v; v.y -= 9.8 * dt; if (ROPE.on === r) { const hs = Math.hypot(v.x, v.z); if (hs > 0.05 && 0.5 * v.lengthSq() + 9.8 * (r.p.y - (r.y - r.d)) < 16) { v.x += v.x / hs * 3 * dt; v.z += v.z / hs * 3 * dt; } } v.x += ax * dt; v.z += az * dt; v.multiplyScalar(Math.exp(-(ROPE.on === r ? 0.12 : 1.1) * dt)); if (v.length() > 13) v.setLength(13);
   r.p.addScaledVector(v, dt); _rpB.subVectors(r.p, _rpA); const l = _rpB.length() || 1; _rpB.multiplyScalar(1 / l); r.p.copy(_rpA).addScaledVector(_rpB, r.d); const out = v.dot(_rpB); v.addScaledVector(_rpB, -out);
 }
 function ropeGuard(r) {                                                   // the ground, the stump and the trunks stop you
@@ -5154,6 +5160,7 @@ function ropeGuard(r) {                                                   // the
 }
 function ropeGrab(r, at, hand) {
   ROPE.on = r; ROPE.hand = hand; _rpA.set(r.x, r.y, r.z); r.d = Math.max(1.5, Math.min(r.len, _rpA.distanceTo(at))); r.p.subVectors(at, _rpA).setLength(r.d).add(_rpA); r.v.copy(vel).multiplyScalar(0.9);
+  camera.getWorldDirection(_rpC); _rpC.y = 0; if (_rpC.lengthSq() > 1e-4) r.v.addScaledVector(_rpC.normalize(), 3.5);   // Build 162: it swings as soon as you catch it
   playSurfaceHit(0.3, false, at);
 }
 function ropeDrop(hop) { const r = ROPE.on; if (!r) return; ROPE.on = null; ROPE.cool = 0.6; vel.copy(r.v).multiplyScalar(1.15); if (hop) vel.y += 3.2; PL.ready = false; }
@@ -6500,7 +6507,7 @@ function updateAvatar(t, lite) {
   camera.getWorldQuaternion(_avQ); _avF.set(0, 0, -1).applyQuaternion(_avQ);
   _avU.set(0, 1, 0).applyQuaternion(_avQ); const vrb = renderer.xr.isPresenting, th = Math.atan2(_avF.x - _avF.y * _avU.x, _avF.z - _avF.y * _avU.z), lookUp = Math.asin(Math.max(-1, Math.min(1, _avF.y))), base = rig.position.y;
   const s = Math.max(0.75, Math.min(2.2, (headPos.y - base) / AV_HEAD_Y));
-  avatar.g.scale.setScalar(s); { const bk = (vrb ? BODY_BACK : 0.015) * s; avatar.g.position.set(headPos.x - Math.sin(th) * bk, base - (vrb ? 0.05 * s : 0) + Math.min(0, headPos.y - base - AV_HEAD_Y * s), headPos.z - Math.cos(th) * bk); } avatar.g.rotation.set(0, th, 0);
+  avatar.g.scale.setScalar(s); { const bk = (vrb ? BODY_BACK : 0.015) * s; avatar.g.position.set(headPos.x - Math.sin(th) * bk, base - (vrb ? 0.05 * s : 0) + Math.max(-(BODY_Y - TORSO[1]) * s, Math.min(0, headPos.y - base - AV_HEAD_Y * s)), headPos.z - Math.cos(th) * bk); } avatar.g.rotation.set(0, th, 0);
   _avR.set(1, 0, 0).applyQuaternion(_avQ); const roll = -Math.asin(Math.max(-1, Math.min(1, _avR.y)));   // Build 75: tilting your head sideways
   const lean = leanBody(avatar, th, roll, s); avatar.torso.rotation.set(vrb ? 0 : -lookUp * 0.3, 0, 0);              // the body leans with your head
   avatar.head.rotation.set(-lookUp * (vrb ? 0.95 : 0.65), 0, (roll - lean) * (vrb ? 1 : 0.6));               // and the head tilts the rest of the way
@@ -7541,7 +7548,7 @@ function netFail(L, pc) {                                                // the 
 function netTo(L, m) { if (L.open) { try { L.ev.send(JSON.stringify(m)); } catch (e) {} } else if (L.relay) { const W = NET.who.get(L.id); mqJson('p/' + L.id, { k: 'ev', u: NET.uid, i: ++NET.n, m }, W && W.mq.size ? W.mq : null); } }
 function netAll(m) { NET.links.forEach(L => netTo(L, m)); }
 function netDrop(id, quiet, wait) { const L = NET.links.get(id); if (L) { NET.links.delete(id); voxEnd(L); const pc = L.pc, end = () => { try { if (pc) pc.close(); } catch (e) {} }; if (wait) window.setTimeout(end, wait); else end(); } const p = NET.players.get(id); if (p) { NET.players.delete(id); netGone(p); if (!quiet) netSay(p.name + ' LEFT', 2); LB.muted.delete(id); LB.reported.delete(id); } NET.helloN = Math.min(NET.helloN, 2); netTell(); }
-const NET_BUILD = 161, netMe = () => ({ t: 'me', d: NET_DEV, s: NET.since, b: NET_BUILD, m: playing ? curMap : '', n: PCS.name, c: COS.custom ? rgbHex() : FUR_CHOICES[COS.fur][1], h: COS.hat, f: COS.face, bt: COS.badge ? COS.text : '', bc: COS.tag, k: RANK, hm: isStaff() ? HAM.on : 0 });
+const NET_BUILD = 162, netMe = () => ({ t: 'me', d: NET_DEV, s: NET.since, b: NET_BUILD, m: playing ? curMap : '', n: PCS.name, c: COS.custom ? rgbHex() : FUR_CHOICES[COS.fur][1], h: COS.hat, f: COS.face, bt: COS.badge ? COS.text : '', bc: COS.tag, k: RANK, hm: isStaff() ? HAM.on : 0 });
 function netEvent(L, m) {
   if (m.t === 'bye') { const q = NET.players.get(L.id); netDrop(L.id, !!(q && q.going)); return; } if (LB.reported.has(L.id)) return; let p = NET.players.get(L.id);
   if (m.t === 'me') {
@@ -7628,7 +7635,7 @@ function netShow(p, dt) {
   for (let i = 4; i < 31; i++) C[i] = a[i] + (b[i] - a[i]) * w; { let d = b[7] - a[7]; d = Math.atan2(Math.sin(d), Math.cos(d)); C[7] = a[7] + d * w; } for (const o of [14, 21]) { _nq.set(a[o], a[o + 1], a[o + 2], a[o + 3]); _nq2.set(b[o], b[o + 1], b[o + 2], b[o + 3]); if (_nq.lengthSq() < 0.1) _nq.set(0, 0, 0, 1); if (_nq2.lengthSq() < 0.1) _nq2.set(0, 0, 0, 1); _nq.normalize().slerp(_nq2.normalize(), w); C[o] = _nq.x; C[o + 1] = _nq.y; C[o + 2] = _nq.z; C[o + 3] = _nq.w; } const fl = C[3] = b[3]; C[31] = b[31];
   const here = p.here = playing && (fl & 1) && NET_MAPS[b[2]] === curMap && !LB.reported.has(p.id) && now - p.last < 4, out = !!(fl & 4); if (here && out && !p.wasOut && p.shown && GORE.blood) { _nv.set(C[4], C[5] - 0.2, C[6]); _nv2.set(0, 1, 0); spray(_nv, _nv2, 50, 4.4, 0.9); gibsBurst(_nv, _nv2, 12, 3, 3.4); gsndPlay('splat', 0.8 * Math.max(0, 1 - _nv.distanceTo(headPos) / 18)); } p.wasOut = out;
   const vis = p.shown = here && !out, m = p.m, s = BOT_EYE / AV_HEAD_Y; m.g.visible = p.tag.visible = vis; if (p.rank) p.rank.visible = vis; if (!vis) { hamShow(p, fl, vis); sawShow(p, fl, vis); p.hs[0] = p.hs[1] = 0; return; }
-  const sY = Math.sin(C[7]), cY = Math.cos(C[7]); m.g.scale.setScalar(s); m.g.position.set(C[4] - sY * 0.015, C[5] - AV_HEAD_Y * s, C[6] - cY * 0.015); const lean = leanBody(m, C[7], C[9], s); m.torso.position.y = BODY_Y; m.torso.rotation.set(-C[8] * 0.25, 0, 0); m.head.rotation.set(-C[8] * 0.7, 0, C[9] - lean); m.g.updateMatrixWorld(true);
+  const sY = Math.sin(C[7]), cY = Math.cos(C[7]); m.g.scale.setScalar(s); m.g.position.set(C[4] - sY * 0.015, Math.max(C[5] - AV_HEAD_Y * s, supportY(C[4], C[6], C[5] - 0.2) - (BODY_Y - TORSO[1]) * s), C[6] - cY * 0.015); const lean = leanBody(m, C[7], C[9], s); m.torso.position.y = BODY_Y; m.torso.rotation.set(-C[8] * 0.25, 0, 0); m.head.rotation.set(-C[8] * 0.7, 0, C[9] - lean); m.g.updateMatrixWorld(true);
   for (let j = 0; j < 2; j++) {                                          // arm 0 is the right one
     const o = j === 0 ? 18 : 11, on = fl & (j === 0 ? 32 : 16), arm = m.arms[j], sh = arm.shoulder.position, H = p.hand[1 - j], V = p.hv[1 - j]; if (!on) { p.hs[1 - j] = 0; arm.shoulder.rotation.set(CALM.s, 0, (j ? 1 : -1) * 0.5); arm.elbow.rotation.set(CALM.e, 0, 0); stretchArm(arm, 1); continue; }
     const rx = C[o] - m.g.position.x, ry = C[o + 1] - m.g.position.y, rz = C[o + 2] - m.g.position.z; _lnV.set(rx, ry, rz).applyQuaternion(_lnQ.copy(m.g.quaternion).conjugate()); armIK(sh.x, BODY_Y + sh.y, sh.z, _lnV.x / s, _lnV.y / s, _lnV.z / s, _nIK, false, 1.7, 0.55); arm.shoulder.rotation.set(_nIK.x, 0, _nIK.z); arm.elbow.rotation.set(_nIK.e, 0, 0); stretchArm(arm, _nIK.k, _nIK.k, _nIK.k < 1 ? 0.65 + 0.35 * _nIK.k : 0.9);
@@ -8149,7 +8156,7 @@ function kipThink(raw) {                                                 // the 
   if (has(/\b(hats?|sell|selling|for sale|prices|stock|items?|goods|menu)\b/) && has(/\b(what|which|all|list|show|sell|selling|have|prices|for sale|do you)\b/) && !has(/\bmod\b/)) return 'I sell hats! ' + kipCap(srt.map(z => z.kind + ' ' + z.price).join(', ')) + '. Ask me about any of them!'; if (has(/\bwhat .*\b(shop|store)\b|\b(buy|shop) (something|anything|here)\b/)) return 'This is my hat shop! You have ' + COIN.n + ' tokens. Ask: what can I buy?';
   if (it && short) { KIP.item = it; return kipBuy(it); }
   // the game right now
-  if (has(/\bhow many monkeys?\b|\bmonkeys? (are )?(alive|left)\b/)) { const v = bots.filter(b => b.g.visible || b.split), a = v.filter(b => !b.dead && !b.split); return 'I count ' + a.length + (a.length === 1 ? ' monkey' : ' monkeys') + ' alive' + (v.length > a.length ? ', and ' + (v.length - a.length) + ' that had a bad day.' : '.'); } if (has(/\bmy health\b|\bam i (hurt|okay|alive)\b/)) return 'You have ' + Math.round(HLT.v) + ' of 100 health.' + (HLT.v < 50 ? ' Take a rest!' : ' Looking healthy!'); if (has(/\b(what|which) (build|version|update)\b|\bwhat is new\b/)) return 'This is Build 161. New: you stand at your real height on your own floor, with hands like Gorilla Tag. The old small monkey height is a button on the start screen.';
+  if (has(/\bhow many monkeys?\b|\bmonkeys? (are )?(alive|left)\b/)) { const v = bots.filter(b => b.g.visible || b.split), a = v.filter(b => !b.dead && !b.split); return 'I count ' + a.length + (a.length === 1 ? ' monkey' : ' monkeys') + ' alive' + (v.length > a.length ? ', and ' + (v.length - a.length) + ' that had a bad day.' : '.'); } if (has(/\bmy health\b|\bam i (hurt|okay|alive)\b/)) return 'You have ' + Math.round(HLT.v) + ' of 100 health.' + (HLT.v < 50 ? ' Take a rest!' : ' Looking healthy!'); if (has(/\b(what|which) (build|version|update)\b|\bwhat is new\b/)) return 'This is Build 162. New: monkey height again with the floor within reach, and ropes swing when you grab them.';
   // what he knows
   let best = null, bs = 0; const ws = q.trim().split(' '); KIP_W.forEach(([o, a]) => { let s = 0; ws.forEach(w => { const v = o.get(w) || (w.endsWith('s') && o.get(w.slice(0, -1))); if (v) s += v; }); if (s > bs) { bs = s; best = a; } }); if (bs >= 2) return typeof best === 'function' ? best() : best; KIP.half = bs >= 1 ? best : null; return '';
 }
