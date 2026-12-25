@@ -76,7 +76,7 @@ button:focus-visible{outline:3px solid var(--fg);outline-offset:3px}
   <button type="button" id="enter" disabled>Checking VR support…</button>
   <p id="note" style="font-size:14px;opacity:.8"></p>
   <p style="font-size:10px;opacity:.5">"Random Walker Cave Maze" by AaronJOlson and "Gilla - Blood Splatter (VFX)" by stripes, "Procyon lotor : stuffed animal" by harayoki, sketchfab.com, CC BY 4.0, changed for this game. Helicopter sound: "Helicopter Takeoff" by Larry Lawrence, archive.org, public domain</p>
-  <p style="font-size:12px;opacity:.6">Build 159</p>
+  <p style="font-size:12px;opacity:.6">Build 160</p>
 </div>
 <div id="help" hidden>W A S D: walk, Shift: run, Space: jump · Q / E or left / right click: swing an arm · V: talk (hold it, when the mic is on push to talk) · T: shout · F: flashlight · X: flashlight batteries · G: pick up a monkey · H: arm · Y: head · U: belly · I: split it in half · J: pull it apart · N: add a monkey (Test room) · Enter: computer (in the stump) · Tab: mod menu · M or Esc: menu · Drag or ← →: turn</div>
 <div id="err" hidden></div>
@@ -2455,24 +2455,37 @@ function locoUpdate(S, dt, pos, head, hands, o) {
 
 // ---------- VR: your hands use that locomotion ----------
 const PL = makeLoco(vel); let MOVE_POWER = 1.15;
-// Build 156: your floor is raised so you can reach it, so a hand hanging by your side is already "in" it. Only a MOVING hand may grip the ground:
-// a resting one just lies on top (it cannot lift you into the air or hold you where you are), and only a hard push straight down jumps
-const GRND = { p: [new V3(), new V3()], v: [new V3(), new V3()], ok: [false, false], hold: [0, 0], jump: [0, 0], lift: [0, 0], on: [false, false], at: [new V3(), new V3()] };
-function ventHands(out) {
+// Build 160: your floor is raised so you can reach it, so a hand hanging by your side is already "in" it.
+// A hand PLANTS when you put it down onto the floor out in front of you (or slap it hard). A planted hand grips like Gorilla Tag: at any speed,
+// standing still too, until you lift it off. Where your hand comes to rest is the floor for it: pushing on down from there lifts you.
+// A hand that only hangs below the floor never planted, so it cannot push you up or drag you
+const GRND = { p: [new V3(), new V3()], v: [new V3(), new V3()], ok: [false, false], up: [true, true], on: [false, false], age: [0, 0], off: [0, 0], idle: [0, 0], lift: [0, 0], at: [new V3(), new V3()] };
+function ventHands(out) {                                               // a hand punching a shut vent does not walk you
   if (curMap !== 'forest' || !VENT.g || !isStaff()) return;
   for (let i = 0; i < 2; i++) { if (!out[i]) continue; const h = _hw[i];
-    if (VENT.at.some(v => v.open <= 0 && h.y - v.y < (v.wall ? 1.4 : 0.5) && Math.abs(h.z - v.z) < (v.wall ? 0.7 : 0.6) && (v.wall ? h.x > v.x - 0.35 && h.x < v.x + 0.5 : Math.abs(h.x - v.x) < 0.6))) { out[i] = null; PL.was[i] = PL.col[i] = false; PL.last[i].copy(h); GRND.lift[i] = 0; } }
+    if (VENT.at.some(v => v.open <= 0 && h.y - v.y < (v.wall ? 1.4 : 0.5) && Math.abs(h.z - v.z) < (v.wall ? 0.7 : 0.6) && (v.wall ? h.x > v.x - 0.35 && h.x < v.x + 0.5 : Math.abs(h.x - v.x) < 0.6))) { out[i] = null; PL.was[i] = PL.col[i] = GRND.on[i] = false; PL.last[i].copy(h); GRND.lift[i] = 0; } }
 }
+const _gfw = new V3();
 function handsOnGround(dt, tracked, out) {
   for (let i = 0; i < 2; i++) {
-    GRND.lift[i] = 0; out[i] = null; if (!tracked[i] || HATF.t > 0) { GRND.ok[i] = false; continue; } out[i] = _hw[i];
+    GRND.lift[i] = 0; out[i] = null; if (!tracked[i] || HATF.t > 0) { GRND.ok[i] = GRND.on[i] = false; GRND.up[i] = true; continue; } out[i] = _hw[i];
     const rel = _gq1.copy(grips[i].position).sub(camera.position);      // your real hand against your real head, in metres: walking across your room or turning does not count
     if (GRND.ok[i] && dt > 0) { const raw = _gq2.copy(rel).sub(GRND.p[i]).multiplyScalar(1 / dt); if (raw.length() < 12) GRND.v[i].lerp(raw, 1 - Math.exp(-dt / 0.035)); } else { GRND.v[i].set(0, 0, 0); GRND.ok[i] = true; } GRND.p[i].copy(rel);
-    const v = GRND.v[i], moving = Math.hypot(v.x, v.z) > 0.32 || v.y < -0.32; GRND.hold[i] = moving ? 0.28 : Math.max(0, GRND.hold[i] - dt); const push = v.y < -2.6 || (v.y < -0.95 && GRND.v[1 - i].y < -0.95); GRND.jump[i] = push ? 0.3 : Math.max(0, GRND.jump[i] - dt); GRND.on[i] = false;
-    const h = _hw[i], cave = curMap === 'cave' && CAVE.built && h.z > -61.9, ground = cave ? Math.max(supportY(h.x, h.z, rig.position.y + 0.22 * PS), cupFloor(h.x, h.z, rig.position.y + 0.45)) : supportY(h.x, h.z, rig.position.y + 0.22 * PS); if (ground > rig.position.y + (cave ? 0.45 : 0.3) * PS) continue;       // only the ground you stand on: walls, trunks and rock tops work as before
-    const deep = ground + GL.ray * PS - h.y; if (deep <= 0 || GRND.jump[i] > 0) continue;
-    const off = v.y > 0.34 && v.y > -v.z;                                   // lifting it away: it lets go at once, so it cannot drag you backwards
-    const at = GRND.at[i].copy(h); if (GRND.hold[i] > 0 && !off) { at.y += deep; GRND.on[i] = true; } else { at.y += deep + 0.006; GRND.lift[i] = deep + 0.006; PL.was[i] = PL.col[i] = false; PL.last[i].copy(at); }
+    _gfw.set(0, 0, -1).applyQuaternion(camera.quaternion); if (Math.hypot(_gfw.x, _gfw.z) < 0.4) _gfw.set(0, 1, 0).applyQuaternion(camera.quaternion); _gfw.y = 0; _gfw.normalize();   // the way you face
+    const v = GRND.v[i], ahead = rel.x * _gfw.x + rel.z * _gfw.z, side = Math.abs(rel.x * _gfw.z - rel.z * _gfw.x), across = Math.hypot(v.x, v.z);
+    const h = _hw[i], cave = curMap === 'cave' && CAVE.built && h.z > -61.9, ground = cave ? Math.max(supportY(h.x, h.z, rig.position.y + 0.22 * PS), cupFloor(h.x, h.z, rig.position.y + 0.45)) : supportY(h.x, h.z, rig.position.y + 0.22 * PS); if (ground > rig.position.y + (cave ? 0.45 : 0.3) * PS) { GRND.on[i] = false; GRND.up[i] = true; continue; }   // only the ground: walls and trees are plain Gorilla Tag already
+    const deep = ground + GL.ray * PS - h.y;
+    if (deep <= 0) { if (deep < -0.02 * PS) { GRND.up[i] = true; GRND.on[i] = false; } continue; }   // above the floor: an ordinary hand
+    const slap = v.y < -2.2 || (v.y < -1.2 && GRND.v[1 - i].y < -1.2);
+    if (!GRND.on[i] && ((GRND.up[i] && (ahead > 0.28 || side > 0.42)) || slap)) { GRND.on[i] = true; GRND.age[i] = 0; GRND.idle[i] = 0; GRND.off[i] = slap ? 0 : deep; }   // planted
+    GRND.up[i] = false;
+    if (GRND.on[i]) {
+      GRND.age[i] += dt; if (GRND.age[i] < 0.2 && v.y < -0.15 && !slap && GRND.off[i] > 0) GRND.off[i] = deep;   // still on its way down: that is all "touching", not pushing
+      GRND.idle[i] = ahead < 0.16 && side < 0.4 && v.lengthSq() < 0.03 ? GRND.idle[i] + dt : 0;
+      if ((v.y > 0.34 && v.y > 0.6 * across) || GRND.idle[i] > 0.6) GRND.on[i] = false;   // lifted off, or only hanging by your side again
+    }
+    const at = GRND.at[i].copy(h);
+    if (GRND.on[i]) at.y += Math.max(0, GRND.off[i]); else { at.y += deep + 0.006; GRND.lift[i] = deep + 0.006; PL.was[i] = PL.col[i] = false; PL.last[i].copy(at); }   // not planted: it just lies on the floor
     out[i] = at;
   }
 }
@@ -2506,7 +2519,6 @@ function updatePlayer(dt) {
   const headR = VR_HEAD_R * PS;                                         // ONE head radius for the hand locomotion and the body collision (they used to disagree, so the head was shoved off walls the hands allowed)
   handsOnGround(dt, tracked, _gHands); ventHands(_gHands);
   locoUpdate(PL, dt, rig.position, _hl, _gHands, { arm: 1.5 * PS * VRFIT.reach, headR, s: PS, flat: false, power: MOVE_POWER });
-  if ((PL.col[0] || PL.col[1]) && [0, 1].every(i => !PL.col[i] || GRND.on[i]) && rig.position.y > 0.002) { const drop = Math.min(rig.position.y, 2.2 * dt); if ((curMap === 'cave' && CAVE.built && headPos.z > -61.9 ? Math.max(supportY(headPos.x, headPos.z, rig.position.y), cupFloor(headPos.x, headPos.z, rig.position.y + 0.45)) : supportY(headPos.x, headPos.z, rig.position.y)) < rig.position.y - 0.03) { rig.position.y -= drop; PL.lastPos.y -= drop; PL.lastHead.y -= drop; } }
   const touching = HATF.t <= 0 && (PL.col[0] || PL.col[1]); if (POOL.wet > 0.3 && vel.length() > 5 * PS) vel.setLength(5 * PS);   // water holds you back
   const moved = rig.position.distanceTo(p0) / Math.max(dt, 0.001);
   for (let i = 0; i < 2; i++) {
@@ -4329,7 +4341,7 @@ function corpseTug(c, M, t, k) { const a = M.tear * k; c.C.rotation.z = 0.10 * a
 // ---------- Build 115: five stuffed raccoons sit somewhere in the maze (other places every time). They are only toys: they never move. Find all five, then get back to the door ----------
 const TOY = { N: 5, list: [], n: 0, rd: null, field: null, lbl: null, tex: null, txt: '', win: 0, end: null };
 // ---------- Build 135: toast ("Breakfast Toast Pack 3D Model" by qanitaarif0207, CC BY 4.0). Six kinds, lying in other places every time you join a map. In the caves one more lies beside the door, always in the same place ----------
-const _tsN = new V3();
+const _tsN = new V3(), _tsU = new V3(0, 1, 0);
 function toastSpot(map) {                                                // [x, y, z] of a free place, or null
   const R = Math.random; if (map === 'cave') { const s = CAVE.spots[Math.floor(R() * CAVE.spots.length)], x = s[0] + (R() - 0.5) * 1.6, z = s[1] + (R() - 0.5) * 1.6; if (z < -58 || !caveOpen(x, 0.8, z) || caveNear(x, 0.8, z, 0.45)) return null; return [x, cupFloor(x, z, 1.2), z]; }
   if (map === 'test') { const x = (R() - 0.5) * 21, z = (R() - 0.5) * 21, y = R() < 0.35 ? supportY(x, z, 5) : supportY(x, z, 0); return hit(_tsN.set(x, y + 0.2, z), 0.16, false) ? null : [x, y, z]; }
@@ -7525,7 +7537,7 @@ function netFail(L, pc) {                                                // the 
 function netTo(L, m) { if (L.open) { try { L.ev.send(JSON.stringify(m)); } catch (e) {} } else if (L.relay) { const W = NET.who.get(L.id); mqJson('p/' + L.id, { k: 'ev', u: NET.uid, i: ++NET.n, m }, W && W.mq.size ? W.mq : null); } }
 function netAll(m) { NET.links.forEach(L => netTo(L, m)); }
 function netDrop(id, quiet, wait) { const L = NET.links.get(id); if (L) { NET.links.delete(id); voxEnd(L); const pc = L.pc, end = () => { try { if (pc) pc.close(); } catch (e) {} }; if (wait) window.setTimeout(end, wait); else end(); } const p = NET.players.get(id); if (p) { NET.players.delete(id); netGone(p); if (!quiet) netSay(p.name + ' LEFT', 2); LB.muted.delete(id); LB.reported.delete(id); } NET.helloN = Math.min(NET.helloN, 2); netTell(); }
-const NET_BUILD = 159, netMe = () => ({ t: 'me', d: NET_DEV, s: NET.since, b: NET_BUILD, m: playing ? curMap : '', n: PCS.name, c: COS.custom ? rgbHex() : FUR_CHOICES[COS.fur][1], h: COS.hat, f: COS.face, bt: COS.badge ? COS.text : '', bc: COS.tag, k: RANK, hm: isStaff() ? HAM.on : 0 });
+const NET_BUILD = 160, netMe = () => ({ t: 'me', d: NET_DEV, s: NET.since, b: NET_BUILD, m: playing ? curMap : '', n: PCS.name, c: COS.custom ? rgbHex() : FUR_CHOICES[COS.fur][1], h: COS.hat, f: COS.face, bt: COS.badge ? COS.text : '', bc: COS.tag, k: RANK, hm: isStaff() ? HAM.on : 0 });
 function netEvent(L, m) {
   if (m.t === 'bye') { const q = NET.players.get(L.id); netDrop(L.id, !!(q && q.going)); return; } if (LB.reported.has(L.id)) return; let p = NET.players.get(L.id);
   if (m.t === 'me') {
@@ -8133,7 +8145,7 @@ function kipThink(raw) {                                                 // the 
   if (has(/\b(hats?|sell|selling|for sale|prices|stock|items?|goods|menu)\b/) && has(/\b(what|which|all|list|show|sell|selling|have|prices|for sale|do you)\b/) && !has(/\bmod\b/)) return 'I sell hats! ' + kipCap(srt.map(z => z.kind + ' ' + z.price).join(', ')) + '. Ask me about any of them!'; if (has(/\bwhat .*\b(shop|store)\b|\b(buy|shop) (something|anything|here)\b/)) return 'This is my hat shop! You have ' + COIN.n + ' tokens. Ask: what can I buy?';
   if (it && short) { KIP.item = it; return kipBuy(it); }
   // the game right now
-  if (has(/\bhow many monkeys?\b|\bmonkeys? (are )?(alive|left)\b/)) { const v = bots.filter(b => b.g.visible || b.split), a = v.filter(b => !b.dead && !b.split); return 'I count ' + a.length + (a.length === 1 ? ' monkey' : ' monkeys') + ' alive' + (v.length > a.length ? ', and ' + (v.length - a.length) + ' that had a bad day.' : '.'); } if (has(/\bmy health\b|\bam i (hurt|okay|alive)\b/)) return 'You have ' + Math.round(HLT.v) + ' of 100 health.' + (HLT.v < 50 ? ' Take a rest!' : ' Looking healthy!'); if (has(/\b(what|which) (build|version|update)\b|\bwhat is new\b/)) return 'This is Build 159. New: a Tophat pack with nunchucks, the JTG beanie with a pocket knife, all money is tokens, a new monster change in the caves, and no more joystick walking.';
+  if (has(/\bhow many monkeys?\b|\bmonkeys? (are )?(alive|left)\b/)) { const v = bots.filter(b => b.g.visible || b.split), a = v.filter(b => !b.dead && !b.split); return 'I count ' + a.length + (a.length === 1 ? ' monkey' : ' monkeys') + ' alive' + (v.length > a.length ? ', and ' + (v.length - a.length) + ' that had a bad day.' : '.'); } if (has(/\bmy health\b|\bam i (hurt|okay|alive)\b/)) return 'You have ' + Math.round(HLT.v) + ' of 100 health.' + (HLT.v < 50 ? ' Take a rest!' : ' Looking healthy!'); if (has(/\b(what|which) (build|version|update)\b|\bwhat is new\b/)) return 'This is Build 160. New: your hands grip like Gorilla Tag at any speed, and getting into the pool no longer freezes the game.';
   // what he knows
   let best = null, bs = 0; const ws = q.trim().split(' '); KIP_W.forEach(([o, a]) => { let s = 0; ws.forEach(w => { const v = o.get(w) || (w.endsWith('s') && o.get(w.slice(0, -1))); if (v) s += v; }); if (s > bs) { bs = s; best = a; } }); if (bs >= 2) return typeof best === 'function' ? best() : best; KIP.half = bs >= 1 ? best : null; return '';
 }
