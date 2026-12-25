@@ -66,7 +66,7 @@ button:focus-visible{outline:3px solid var(--fg);outline-offset:3px}
   <div id="roomrow" role="group" aria-label="Play with friends"><input id="roomin" type="text" maxlength="8" placeholder="ROOM CODE" aria-label="Room code" autocomplete="off" autocapitalize="characters" spellcheck="false"><button type="button" id="roomgo">join</button><button type="button" id="roominv" hidden>invite</button><button type="button" id="roomout" hidden>leave</button><button type="button" id="roommic" hidden>turn mic on</button></div>
   <p id="roomst" style="font-size:14px;font-weight:600" role="status" hidden></p>
   <p id="roomdg" style="font-size:11px;opacity:.65" hidden></p>
-  <button type="button" id="mvfloor">floor: normal</button>
+  <button type="button" id="mvfloor">height: real, like Gorilla Tag</button>
   <button type="button" id="mvpush">push: normal</button>
   <button type="button" id="ownerbtn">tag code</button>
   <button type="button" id="redeembtn">redeem code</button>
@@ -76,7 +76,7 @@ button:focus-visible{outline:3px solid var(--fg);outline-offset:3px}
   <button type="button" id="enter" disabled>Checking VR support…</button>
   <p id="note" style="font-size:14px;opacity:.8"></p>
   <p style="font-size:10px;opacity:.5">"Random Walker Cave Maze" by AaronJOlson and "Gilla - Blood Splatter (VFX)" by stripes, "Procyon lotor : stuffed animal" by harayoki, sketchfab.com, CC BY 4.0, changed for this game. Helicopter sound: "Helicopter Takeoff" by Larry Lawrence, archive.org, public domain</p>
-  <p style="font-size:12px;opacity:.6">Build 160</p>
+  <p style="font-size:12px;opacity:.6">Build 161</p>
 </div>
 <div id="help" hidden>W A S D: walk, Shift: run, Space: jump · Q / E or left / right click: swing an arm · V: talk (hold it, when the mic is on push to talk) · T: shout · F: flashlight · X: flashlight batteries · G: pick up a monkey · H: arm · Y: head · U: belly · I: split it in half · J: pull it apart · N: add a monkey (Test room) · Enter: computer (in the stump) · Tab: mod menu · M or Esc: menu · Drag or ← →: turn</div>
 <div id="err" hidden></div>
@@ -2460,6 +2460,9 @@ const PL = makeLoco(vel); let MOVE_POWER = 1.15;
 // standing still too, until you lift it off. Where your hand comes to rest is the floor for it: pushing on down from there lifts you.
 // A hand that only hangs below the floor never planted, so it cannot push you up or drag you
 const GRND = { p: [new V3(), new V3()], v: [new V3(), new V3()], ok: [false, false], up: [true, true], on: [false, false], age: [0, 0], off: [0, 0], idle: [0, 0], lift: [0, 0], at: [new V3(), new V3()] };
+function plainHands(tracked, out) {                                     // Gorilla Tag: your hands are where your hands are
+  for (let i = 0; i < 2; i++) { GRND.lift[i] = 0; GRND.on[i] = GRND.ok[i] = false; GRND.up[i] = true; out[i] = tracked[i] && HATF.t <= 0 ? _hw[i] : null; }
+}
 function ventHands(out) {                                               // a hand punching a shut vent does not walk you
   if (curMap !== 'forest' || !VENT.g || !isStaff()) return;
   for (let i = 0; i < 2; i++) { if (!out[i]) continue; const h = _hw[i];
@@ -2511,13 +2514,14 @@ function updatePlayer(dt) {
   if (renderer.xr.isPresenting) {                                        // in a headset: shrink or grow you so that your standing eye height equals the ape's, whatever your real height
     const he = (headPos.y - rig.position.y) / PS - trk.position.y;    // your real eye height above your real floor
     if (he > 0.7 && he < 2.3 && he > VRH + 0.015) VRH = he;
-    if (VRH) { const L = VRFIT.floor * VRH, ps = Math.max(0.4, Math.min(1.8, BOT_EYE / (VRH - L))); if (trk.position.y !== -L || ps !== PS) { trk.position.y = -L; PS = ps; rig.scale.setScalar(PS); } }
+    if (!VRFIT.floor) { if (trk.position.y !== 0 || PS !== 1) { trk.position.y = 0; PS = 1; rig.scale.setScalar(PS); } }   // your own floor, your own height
+    else if (VRH) { const L = VRFIT.floor * VRH, ps = Math.max(0.4, Math.min(1.8, BOT_EYE / (VRH - L))); if (trk.position.y !== -L || ps !== PS) { trk.position.y = -L; PS = ps; rig.scale.setScalar(PS); } }
   }
   if (ropeVR(dt, tracked)) { handsHome(); return; }
   const wasCol = [PL.col[0], PL.col[1]], p0 = rig.position.clone();
   _hl.copy(headPos);
-  const headR = VR_HEAD_R * PS;                                         // ONE head radius for the hand locomotion and the body collision (they used to disagree, so the head was shoved off walls the hands allowed)
-  handsOnGround(dt, tracked, _gHands); ventHands(_gHands);
+  const headR = (VRFIT.floor ? VR_HEAD_R : 0.18) * PS;                                         // ONE head radius for the hand locomotion and the body collision (they used to disagree, so the head was shoved off walls the hands allowed)
+  if (VRFIT.floor) handsOnGround(dt, tracked, _gHands); else plainHands(tracked, _gHands); ventHands(_gHands);
   locoUpdate(PL, dt, rig.position, _hl, _gHands, { arm: 1.5 * PS * VRFIT.reach, headR, s: PS, flat: false, power: MOVE_POWER });
   const touching = HATF.t <= 0 && (PL.col[0] || PL.col[1]); if (POOL.wet > 0.3 && vel.length() > 5 * PS) vel.setLength(5 * PS);   // water holds you back
   const moved = rig.position.distanceTo(p0) / Math.max(dt, 0.001);
@@ -2530,7 +2534,7 @@ function updatePlayer(dt) {
   }
   if (!touching) {                                                       // in the air: gravity and a little drag
     const wet = MODS.noclip ? 0 : poolWet(headPos.x, headPos.y - 0.6, headPos.z, 0.65); if (wet > 0) poolSwim(dt, wet, tracked); else {
-    vel.y -= 10.5 * dt;
+    vel.y -= (VRFIT.floor ? 10.5 : 9.81) * dt;
     const airDrag = Math.exp(-0.14 * dt);
     vel.x *= airDrag; vel.z *= airDrag; }
     hatLift(dt); const sp = vel.length(), cap = VR_MAX_FALL * PS;                      // clamp: nothing ever moves you faster than this
@@ -2809,7 +2813,7 @@ function kipSit(top) {
   shopM.arms.forEach((a, j) => { const s = j ? 1 : -1, o = {}; armIK(s * a.shoulder.position.x * s, BODY_Y + a.shoulder.position.y, a.shoulder.position.z, s * 0.105, top + 0.115, 0.17, o, false, 1, 0.75); a.shoulder.rotation.set(o.x, 0, o.z); a.elbow.rotation.set(o.e, 0, 0); stretchArm(a, o.k || 1); a.rest = [o.x, o.z, o.e]; });
 }
 // ---------- your own walking settings (start screen) ----------
-const MV = { floor: 1, push: 0, F: [['floor: easy reach', 0.61], ['floor: normal', 0.57], ['floor: low', 0.50]], P: [['push: normal', 1.15], ['push: strong', 1.5], ['push: super', 1.9]] };
+const MV = { floor: 0, push: 0, F: [['height: real, like Gorilla Tag', 0], ['height: small monkey', 0.57]], P: [['push: normal', 1], ['push: strong', 1.5], ['push: super', 1.9]] };
 function moveApply() { MOVE_POWER = MV.P[MV.push][1]; VRFIT.floor = MV.F[MV.floor][1]; const a = document.getElementById('mvfloor'), b = document.getElementById('mvpush'); if (a) a.textContent = MV.F[MV.floor][0]; if (b) b.textContent = MV.P[MV.push][0]; }
 window.setTimeout(() => { const q = document.getElementById('ownerbtn'); if (!q) return; const label = () => { q.textContent = RANK ? 'tag: ' + RANK.toLowerCase() : 'tag code'; }; label();
   q.addEventListener('click', () => {
@@ -2817,7 +2821,7 @@ window.setTimeout(() => { const q = document.getElementById('ownerbtn'); if (!q)
     else { const v = window.prompt('Tag code'); if (!v) return; const r = tagFor(v); if (!r) { window.alert('That is not a code.'); return; } RANK = r; try { localStorage.setItem('thv_owner', v); } catch (e) {} }
     OWNER = RANK === 'OWNER'; setBadgeText(RANK); label(); if (badgeInput) badgeInput.value = COS.text; modsFit(); refreshMods(); ownAll(); const gf = coGift(); if (gf) window.alert(gf + ': 1000 tokens added.'); }); }, 0);
 window.setTimeout(() => { const q = document.getElementById('redeembtn'); if (q) q.addEventListener('click', () => { const v = window.prompt('Shop code'); if (v) window.alert(redeem(v)); }); }, 0);
-window.setTimeout(() => { try { const v = JSON.parse(localStorage.getItem('thv_move') || '{}'); if (v.floor >= 0 && v.floor < 3) MV.floor = v.floor; if (v.push >= 0 && v.push < 3) MV.push = v.push; } catch (e) {} moveApply(); for (const [id, k] of [['mvfloor', 'floor'], ['mvpush', 'push']]) { const q = document.getElementById(id); if (q) q.addEventListener('click', () => { MV[k] = (MV[k] + 1) % 3; try { localStorage.setItem('thv_move', JSON.stringify({ floor: MV.floor, push: MV.push })); } catch (e) {} moveApply(); }); } }, 0);
+window.setTimeout(() => { try { const v = JSON.parse(localStorage.getItem('thv_move2') || '{}'); if (v.floor >= 0 && v.floor < MV.F.length) MV.floor = v.floor; if (v.push >= 0 && v.push < 3) MV.push = v.push; } catch (e) {} moveApply(); for (const [id, k] of [['mvfloor', 'floor'], ['mvpush', 'push']]) { const q = document.getElementById(id); if (q) q.addEventListener('click', () => { MV[k] = (MV[k] + 1) % (k === 'floor' ? MV.F.length : MV.P.length); try { localStorage.setItem('thv_move2', JSON.stringify({ floor: MV.floor, push: MV.push })); } catch (e) {} moveApply(); }); } }, 0);
 // ---------- walking on a touch screen: a stick on the left, jump and punch on the right
 const STK = { x: 0, y: 0, jump: false, id: null, ui: null, knob: null, side: 0 };
 function touchBuild() {
@@ -7346,7 +7350,7 @@ function ventBuild() {
   scene.add(G); packSame(G, G, new Set(VENT.at.map(v => v.lid))); VENT.at.forEach(v => packSame(v.lid, v.lid)); roomBuild(steel, slat, dark);
 }
 // Build 153: hit a vent three times and it bursts open. Step in: you drop into the staff vent room, where the hammers stand in the floor grates. Three grates there lead back out
-const ROOM = { x: 30, y: 120, z: 30, g: null, hx: 5.5, hz: 5, H: 3.6, DW: 1.3, DH: 1.25, DL: 1.2, ex: [[-4.5, 1.9], [-4.5, -0.9], [4.5, 0.5]], ham: [[-1.9, -4.25], [1.9, -4.25]], sky: false, st: [] };
+const ROOM = { x: 30, y: 120, z: 30, g: null, hx: 5.5, hz: 5, H: 3.6, DW: 1.3, DH: 2.15, DL: 1.2, ex: [[-4.5, 1.9], [-4.5, -0.9], [4.5, 0.5]], ham: [[-1.9, -4.25], [1.9, -4.25]], sky: false, st: [] };
 const inRoom = () => headPos.y > ROOM.y - 5;
 function roomGrate(to, steel, slat, dark, x, z, r, glow) {
   const g = new THREE.Group(); g.position.set(x, 0, z); to.add(g); const box = (w, h, d, px, py, pz, m) => { const q = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); q.position.set(px, py, pz); g.add(q); return q; };
@@ -7537,7 +7541,7 @@ function netFail(L, pc) {                                                // the 
 function netTo(L, m) { if (L.open) { try { L.ev.send(JSON.stringify(m)); } catch (e) {} } else if (L.relay) { const W = NET.who.get(L.id); mqJson('p/' + L.id, { k: 'ev', u: NET.uid, i: ++NET.n, m }, W && W.mq.size ? W.mq : null); } }
 function netAll(m) { NET.links.forEach(L => netTo(L, m)); }
 function netDrop(id, quiet, wait) { const L = NET.links.get(id); if (L) { NET.links.delete(id); voxEnd(L); const pc = L.pc, end = () => { try { if (pc) pc.close(); } catch (e) {} }; if (wait) window.setTimeout(end, wait); else end(); } const p = NET.players.get(id); if (p) { NET.players.delete(id); netGone(p); if (!quiet) netSay(p.name + ' LEFT', 2); LB.muted.delete(id); LB.reported.delete(id); } NET.helloN = Math.min(NET.helloN, 2); netTell(); }
-const NET_BUILD = 160, netMe = () => ({ t: 'me', d: NET_DEV, s: NET.since, b: NET_BUILD, m: playing ? curMap : '', n: PCS.name, c: COS.custom ? rgbHex() : FUR_CHOICES[COS.fur][1], h: COS.hat, f: COS.face, bt: COS.badge ? COS.text : '', bc: COS.tag, k: RANK, hm: isStaff() ? HAM.on : 0 });
+const NET_BUILD = 161, netMe = () => ({ t: 'me', d: NET_DEV, s: NET.since, b: NET_BUILD, m: playing ? curMap : '', n: PCS.name, c: COS.custom ? rgbHex() : FUR_CHOICES[COS.fur][1], h: COS.hat, f: COS.face, bt: COS.badge ? COS.text : '', bc: COS.tag, k: RANK, hm: isStaff() ? HAM.on : 0 });
 function netEvent(L, m) {
   if (m.t === 'bye') { const q = NET.players.get(L.id); netDrop(L.id, !!(q && q.going)); return; } if (LB.reported.has(L.id)) return; let p = NET.players.get(L.id);
   if (m.t === 'me') {
@@ -8145,7 +8149,7 @@ function kipThink(raw) {                                                 // the 
   if (has(/\b(hats?|sell|selling|for sale|prices|stock|items?|goods|menu)\b/) && has(/\b(what|which|all|list|show|sell|selling|have|prices|for sale|do you)\b/) && !has(/\bmod\b/)) return 'I sell hats! ' + kipCap(srt.map(z => z.kind + ' ' + z.price).join(', ')) + '. Ask me about any of them!'; if (has(/\bwhat .*\b(shop|store)\b|\b(buy|shop) (something|anything|here)\b/)) return 'This is my hat shop! You have ' + COIN.n + ' tokens. Ask: what can I buy?';
   if (it && short) { KIP.item = it; return kipBuy(it); }
   // the game right now
-  if (has(/\bhow many monkeys?\b|\bmonkeys? (are )?(alive|left)\b/)) { const v = bots.filter(b => b.g.visible || b.split), a = v.filter(b => !b.dead && !b.split); return 'I count ' + a.length + (a.length === 1 ? ' monkey' : ' monkeys') + ' alive' + (v.length > a.length ? ', and ' + (v.length - a.length) + ' that had a bad day.' : '.'); } if (has(/\bmy health\b|\bam i (hurt|okay|alive)\b/)) return 'You have ' + Math.round(HLT.v) + ' of 100 health.' + (HLT.v < 50 ? ' Take a rest!' : ' Looking healthy!'); if (has(/\b(what|which) (build|version|update)\b|\bwhat is new\b/)) return 'This is Build 160. New: your hands grip like Gorilla Tag at any speed, and getting into the pool no longer freezes the game.';
+  if (has(/\bhow many monkeys?\b|\bmonkeys? (are )?(alive|left)\b/)) { const v = bots.filter(b => b.g.visible || b.split), a = v.filter(b => !b.dead && !b.split); return 'I count ' + a.length + (a.length === 1 ? ' monkey' : ' monkeys') + ' alive' + (v.length > a.length ? ', and ' + (v.length - a.length) + ' that had a bad day.' : '.'); } if (has(/\bmy health\b|\bam i (hurt|okay|alive)\b/)) return 'You have ' + Math.round(HLT.v) + ' of 100 health.' + (HLT.v < 50 ? ' Take a rest!' : ' Looking healthy!'); if (has(/\b(what|which) (build|version|update)\b|\bwhat is new\b/)) return 'This is Build 161. New: you stand at your real height on your own floor, with hands like Gorilla Tag. The old small monkey height is a button on the start screen.';
   // what he knows
   let best = null, bs = 0; const ws = q.trim().split(' '); KIP_W.forEach(([o, a]) => { let s = 0; ws.forEach(w => { const v = o.get(w) || (w.endsWith('s') && o.get(w.slice(0, -1))); if (v) s += v; }); if (s > bs) { bs = s; best = a; } }); if (bs >= 2) return typeof best === 'function' ? best() : best; KIP.half = bs >= 1 ? best : null; return '';
 }
