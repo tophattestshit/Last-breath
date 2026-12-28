@@ -83,7 +83,7 @@ button:focus-visible{outline:3px solid var(--fg);outline-offset:3px}
   <button type="button" id="enter" disabled>Checking VR support…</button>
   <p id="note" style="font-size:14px;opacity:.8"></p>
   <p style="font-size:10px;opacity:.5">"Random Walker Cave Maze" by AaronJOlson and "Gilla - Blood Splatter (VFX)" by stripes, "Procyon lotor : stuffed animal" by harayoki, "butterfly-knife-Csgo_Dragon" by NAKS (CC BY-NC 4.0), "Dipsy The Lion's Mouth" by calcin (head only), sketchfab.com, CC BY 4.0, changed for this game. Song: "The Lion's Mouth", from the Myths of Tubbyland GFC fan mod. Axe: "Bloody AXE" by udayjeet, sketchfab.com, CC BY 4.0, changed for this game. "AK-47" by lokeig, sketchfab.com, CC BY-NC 4.0, changed for this game. "White Graffiti Jeans" by SimBytes, sketchfab.com, CC BY-NC 4.0, changed for this game. "Verity" by Natixx, sketchfab.com, CC BY 4.0, changed for this game. Shop music by iep and zephiramusic. Helicopter sound: "Helicopter Takeoff" by Larry Lawrence, archive.org, public domain</p>
-  <p style="font-size:12px;opacity:.6">Build 175</p>
+  <p style="font-size:12px;opacity:.6">Build 176</p>
 </div>
 <div id="help" hidden>W A S D: walk, Shift: run, Space: jump · Q / E or left / right click: swing an arm · V: talk (hold it, when the mic is on push to talk) · T: shout · F: flashlight · L: flip the butterfly knife (hold and let go to throw) · X: flashlight batteries · G: pick up a monkey · H: arm · Y: head · U: belly · I: split it in half · J: pull it apart · N: add a monkey (Test room) · Enter: computer (in the stump) · Tab: mod menu · M or Esc: menu · Drag or ← →: turn</div>
 <div id="err" hidden></div>
@@ -2208,7 +2208,7 @@ function sortHands() {                                                   // the 
 const VRFIT = { reach: 1, back: 0, up: 0, tilt: 0, turn: 0, hfit: 1, floor: 0.57, v: 9 };   // floor: the game floor sits this share of your eye height above your real floor, so you touch it without crouching
 try { const sv = JSON.parse(localStorage.getItem('thv_vrfit') || '{}'); if (sv.v !== 9) { sv.reach = 1; sv.floor = 0.57; sv.up = sv.back = 0; sv.v = 9; } if (!sv.hfit) { sv.hfit = 1; sv.tilt = sv.turn = 0; } Object.assign(VRFIT, sv); if (VRFIT.back === 0.06) VRFIT.back = 0; } catch (e) {}   // Build 89: old saved settings could shorten your reach; reset them once   // Build 73: the hand pivots on the grip
 const PCH = { r: -1.5, s: 1.3 };
-const VR_HAND = 1.15;                                                    // your hands match the stronger arms
+const VR_HAND = 0.92;                                                    // your hands match the stronger arms
 const saveVRFit = () => { try { localStorage.setItem('thv_vrfit', JSON.stringify(VRFIT)); } catch (e) {} };
 const HAIM = [new THREE.Quaternion(), new THREE.Quaternion()], HAIMED = [false, false], _haQ = new THREE.Quaternion(), _haR = new THREE.Quaternion(), _haE2 = new THREE.Euler();
 function aimHand(i) {                                                    // how the pointing direction of this controller sits in its grip (always the same for one kind of controller)
@@ -7140,7 +7140,7 @@ const VRA = { WZ: 0.06, LF: 0.3, LU: 0.3, mat: null, geos: {} };
 VRA.EZ = VRA.WZ + VRA.LF; VRA.SZ = VRA.EZ + VRA.LU;
 function vrArmGeometry(mirror) {
   if (VRA.geos[mirror ? 'm' : 'n']) return VRA.geos[mirror ? 'm' : 'n'];
-  const foreR = makeRoundCone(-0.004, 0, 0.030, -0.003, 0.004, VRA.EZ, 0.028, 0.039), upper = makeRoundCone(-0.003, 0.004, VRA.EZ, 0, 0.006, VRA.SZ, 0.039, 0.047);   // Build 122: 10% slimmer, and it simply ends as a round wrist inside your hand (it used to end in a second palm with a bit of thumb)
+  const foreR = makeRoundCone(-0.004, 0, 0.030, -0.003, 0.004, VRA.EZ, 0.028, 0.034), upper = makeRoundCone(-0.003, 0.004, VRA.EZ, 0, 0.006, VRA.SZ, 0.034, 0.038);   // Build 122: 10% slimmer, and it simply ends as a round wrist inside your hand (it used to end in a second palm with a bit of thumb)
     // Build 90: slimmer arms   // thick gorilla arms: as wide as the hand at the wrist, chunky at the elbow and shoulder
   const fore = (x, y, z) => { const q = Math.max(0, Math.min(1, (z - 0.035) / 0.16)), sy = 1.18 - 0.18 * q; return foreR(x, y * sy, z) / sy; };   // flat like the hand at the wrist, round by the elbow
   const field = (x, y, z) => smoothMin(fore(x, y, z), upper(x, y, z), 0.03);
@@ -8326,7 +8326,7 @@ function netFail(L, pc) {                                                // the 
 function netTo(L, m) { if (L.open) { try { L.ev.send(JSON.stringify(m)); } catch (e) {} } else if (L.relay) { const W = NET.who.get(L.id); mqJson('p/' + L.id, { k: 'ev', u: NET.uid, i: ++NET.n, m }, W && W.mq.size ? W.mq : null); } }
 function netAll(m) { NET.links.forEach(L => netTo(L, m)); }
 function netDrop(id, quiet, wait) { const L = NET.links.get(id); if (L) { NET.links.delete(id); voxEnd(L); const pc = L.pc, end = () => { try { if (pc) pc.close(); } catch (e) {} }; if (wait) window.setTimeout(end, wait); else end(); } const p = NET.players.get(id); if (p) { NET.players.delete(id); netGone(p); if (!quiet) netSay(p.name + ' LEFT', 2); LB.muted.delete(id); LB.reported.delete(id); } NET.helloN = Math.min(NET.helloN, 2); netTell(); }
-const NET_BUILD = 175, netMe = () => ({ t: 'me', d: NET_DEV, s: NET.since, b: NET_BUILD, m: playing ? curMap : '', n: PCS.name, c: COS.custom ? rgbHex() : FUR_CHOICES[COS.fur][1], h: COS.hat, f: COS.face, bt: COS.badge ? COS.text : '', bc: COS.tag, k: RANK, hm: isStaff() ? HAM.on : 0, pn: COS.pants ? 1 : 0, mo: FUN.mon ? 1 : 0, sz: FUN.size });
+const NET_BUILD = 176, netMe = () => ({ t: 'me', d: NET_DEV, s: NET.since, b: NET_BUILD, m: playing ? curMap : '', n: PCS.name, c: COS.custom ? rgbHex() : FUR_CHOICES[COS.fur][1], h: COS.hat, f: COS.face, bt: COS.badge ? COS.text : '', bc: COS.tag, k: RANK, hm: isStaff() ? HAM.on : 0, pn: COS.pants ? 1 : 0, mo: FUN.mon ? 1 : 0, sz: FUN.size });
 function netEvent(L, m) {
   if (m.t === 'bye') { const q = NET.players.get(L.id); netDrop(L.id, !!(q && q.going)); return; } if (LB.reported.has(L.id)) return; let p = NET.players.get(L.id);
   if (m.t === 'me') {
@@ -9273,7 +9273,7 @@ function kipThink(raw) {                                                 // the 
   if (has(/\b(hats?|sell|selling|for sale|prices|stock|items?|goods|menu)\b/) && has(/\b(what|which|all|list|show|sell|selling|have|prices|for sale|do you)\b/) && !has(/\bmod\b/)) return 'I sell hats! ' + kipCap(srt.map(z => z.kind + ' ' + z.price).join(', ')) + '. Ask me about any of them!'; if (has(/\bwhat .*\b(shop|store)\b|\b(buy|shop) (something|anything|here)\b/)) return 'This is my hat shop! You have ' + COIN.n + ' tokens. Ask: what can I buy?';
   if (it && short) { KIP.item = it; return kipBuy(it); }
   // the game right now
-  if (has(/\bhow many monkeys?\b|\bmonkeys? (are )?(alive|left)\b/)) { const v = bots.filter(b => b.g.visible || b.split), a = v.filter(b => !b.dead && !b.split); return 'I count ' + a.length + (a.length === 1 ? ' monkey' : ' monkeys') + ' alive' + (v.length > a.length ? ', and ' + (v.length - a.length) + ' that had a bad day.' : '.'); } if (has(/\bmy health\b|\bam i (hurt|okay|alive)\b/)) return 'You have ' + Math.round(HLT.v) + ' of 100 health.' + (HLT.v < 50 ? ' Take a rest!' : ' Looking healthy!'); if (has(/\b(what|which) (build|version|update)\b|\bwhat is new\b/)) return 'This is Build 175. New: the game is called Last Breath, with a new loading screen and a new song in the song menu.';
+  if (has(/\bhow many monkeys?\b|\bmonkeys? (are )?(alive|left)\b/)) { const v = bots.filter(b => b.g.visible || b.split), a = v.filter(b => !b.dead && !b.split); return 'I count ' + a.length + (a.length === 1 ? ' monkey' : ' monkeys') + ' alive' + (v.length > a.length ? ', and ' + (v.length - a.length) + ' that had a bad day.' : '.'); } if (has(/\bmy health\b|\bam i (hurt|okay|alive)\b/)) return 'You have ' + Math.round(HLT.v) + ' of 100 health.' + (HLT.v < 50 ? ' Take a rest!' : ' Looking healthy!'); if (has(/\b(what|which) (build|version|update)\b|\bwhat is new\b/)) return 'This is Build 176. New: smaller hands and slimmer arms.';
   // what he knows
   let best = null, bs = 0; const ws = q.trim().split(' '); KIP_W.forEach(([o, a]) => { let s = 0; ws.forEach(w => { const v = o.get(w) || (w.endsWith('s') && o.get(w.slice(0, -1))); if (v) s += v; }); if (s > bs) { bs = s; best = a; } }); if (bs >= 2) return typeof best === 'function' ? best() : best; KIP.half = bs >= 1 ? best : null; return '';
 }
