@@ -3,7 +3,7 @@ name: Update the game
 on:
   push:
     branches: [main]
-    paths: ['**.zip', '.github/workflows/update.yml']
+    paths: ['**.zip', '**.bin', '.github/workflows/update.yml']
   workflow_dispatch:
 permissions:
   contents: write
@@ -15,6 +15,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Unpack the newest zip
         run: |
+          # an upload from an iPad comes as two .bin pieces: join them back into the zip first
+          for p in THV-build*-part1.bin; do
+            n=${p%-part1.bin}
+            if [ -f "$p" ] && [ -f "$n-part2.bin" ]; then cat "$p" "$n-part2.bin" > "$n-upload.zip"; fi
+          done
           z=$(ls THV-build*upload*.zip | sort -V | tail -n 1)
           echo "Using $z"
           unzip -o "$z" index.html sw.js
